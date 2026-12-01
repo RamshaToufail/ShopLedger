@@ -2,7 +2,7 @@
 
 Fast billing / POS web app for a busy shop. ~90% of products cost **Rs. 80** or **Rs. 120**; the rest use "Other Price". Money is stored as **integer rupees** only.
 
-**Phase 1:** project setup + Prisma schema + seed. **Phase 2:** authentication (JWT cookie session) + role-based route protection + app layout (sidebar/top bar). **Phase 3:** New Bill screen (tap-to-add Rs. 80/Rs. 120 buttons, optional Other Price rows, received/return math, save via transaction, auto form reset). Billing screens for History/Reports come in later phases.
+**Phase 1:** project setup + Prisma schema + seed. **Phase 2:** authentication (JWT cookie session) + role-based route protection + app layout (sidebar/top bar). **Phase 3:** New Bill screen (tap-to-add Rs. 80/Rs. 120 buttons, optional Other Price rows, received/return math, save via transaction, auto form reset, auto-print toggle + Last Bill Print). **Phase 4:** Sales History (filters, search, pagination), Bill Details (receipt preview + thermal print). Reports come in later phases.
 
 ## Tech stack
 
@@ -124,7 +124,49 @@ Sign in at `/login` (credentials from the seed):
   No redirect, no popups. **Enter** saves; the button is disabled while saving.
 - Printing is Phase 4 (not implemented here).
 
-### Money math & tests
+## Phase 4 — Sales History, Bill Details, Print Receipt
+
+### `/sales-history` (both roles)
+
+- 4 summary cards (Total Sale / Total Received / Remaining / Total Bills) for the
+  **current filter**; they count **ACTIVE bills only** (voided bills are listed
+  with a red **Voided** badge but excluded from the numbers).
+- Search by **bill number** (digits only). Date filter: **Today** (default),
+  **Yesterday**, **This Week** (Monday start, Asia/Karachi), **This Month**,
+  **Custom Date** (from/to, inclusive). All day boundaries are Asia/Karachi
+  (UTC+5), never UTC.
+- Server-side pagination, 20 per page, newest first. Filters + search + page
+  number live in the **URL query string** (refresh keeps them).
+- **CASHIER** is locked to Today — filter pills aside from Today are disabled
+  and the server forces `range=today` regardless of URL. **OWNER** sees everything.
+- Remaining is red when > 0, green when 0.
+
+### `/sales-history/[billNo]` (both roles)
+
+- Receipt preview (shop name/address/phone + receipt footer from `Setting`),
+  items table (Item / Qty / Amount), Grand Total, Received, Remaining.
+- Right-hand **Bill Information** panel (number, date & time, totals, created by,
+  customer name/phone when present, Status badge).
+- **CASHIER** may open only today's bills (anything older redirects to
+  `/sales-history`, enforced server-side). Missing bill numbers get a clean
+  **"Bill not found"** panel.
+- **Print Receipt** button uses `window.print()`; thermal print CSS
+  (`@page`, `print:` variants) hides the sidebar/top bar/panels so only the
+  `<Receipt />` (`src/components/receipt/receipt.tsx`) is printed at
+  `Setting.paperWidthMm` width (58/80mm).
+
+### Printing from the New Bill screen
+
+- **Auto print** toggle on the New Bill screen prints the receipt automatically
+  after saving (form still resets instantly). The preference is remembered in
+  the browser (`localStorage`, key `shop-ledger:auto-print`, default **off**).
+- The **Last Bill** strip has a **Print** button for the most recent bill.
+
+### Tests
+
+Date-range helper (`src/lib/date-range.ts`) and sales summary
+(`src/lib/sales.ts`) are covered by vitest — see `npm test` (27 tests).
+All money is integer rupees; all dates are Asia/Karachi.
 
 `src/lib/billing.ts` is a pure, integer-only module shared by client and
 server (totals, tendered/received/remaining/change). Run its unit tests:
@@ -140,7 +182,7 @@ npm run dev      # dev server
 npm run build    # production build
 npm run start    # serve production build
 npm run lint     # ESLint
-npm test         # vitest unit tests (billing math)
+npm test         # vitest unit tests (billing math, date ranges, sales summary)
 npm run seed     # same as: npx prisma db seed
 npx prisma studio  # browse the database in a GUI
 ```
@@ -155,7 +197,7 @@ app/
   (protected)/        Route group behind auth (layout = sidebar + top bar)
     dashboard/        [OWNER]  placeholder — Phase 6
     new-bill/         [ALL]    New Bill screen (Phase 3)
-    sales-history/    [ALL]    placeholder — Phase 4
+    sales-history/    [ALL]    Sales History + [billNo] Bill Details (Phase 4)
     reports/          [OWNER]  placeholder — Phase 6
     daily-closing/    [OWNER]  placeholder — Phase 5
     settings/         [OWNER]  placeholder — Phase 7
@@ -170,6 +212,9 @@ src/
   lib/actions/auth.ts Server Actions: login, logout (Zod-validated)
   lib/actions/bill.ts Server Action: saveBill (Zod + Prisma transaction)
   lib/billing.ts      Pure integer money math (shared client/server)
+  lib/date-range.ts   Asia/Karachi day boundaries for the date filter
+  lib/sales.ts        ACTIVE-bill summary aggregation
+  lib/format.ts       Karachi date/Rs formatters
   components/app-shell/  Sidebar, TopBar, nav config (single source of truth)
 docs/                 Spec + screen reference images
 docs/shop-ledger-spec.md   Main product spec — read this first

@@ -15,6 +15,7 @@ import {
   Loader2,
   Minus,
   Plus,
+  Printer,
   ReceiptText,
   Trash2,
   UserRound,
@@ -26,11 +27,21 @@ import {
   hasIncompleteOtherRow,
 } from "@/lib/billing";
 import { saveBill, type SaveBillResult } from "@/lib/actions/bill";
+import { Receipt, type ReceiptItem } from "@/components/receipt/receipt";
+
+type ShopInfo = {
+  shopName: string;
+  address: string | null;
+  phone: string | null;
+  receiptFooter: string;
+  paperWidthMm: number;
+};
 
 type NewBillClientProps = {
   priceLow: number;
   priceHigh: number;
   cashierName: string;
+  shop: ShopInfo;
 };
 
 type OtherRow = {
@@ -41,11 +52,17 @@ type OtherRow = {
 
 type LastBill = {
   billNo: number;
+  createdAt: string;
   total: number;
   received: number;
   remaining: number;
   change: number;
+  items: ReceiptItem[];
+  customerName?: string | null;
+  customerPhone?: string | null;
 };
+
+const AUTO_PRINT_KEY = "shop-ledger:auto-print";
 
 const digitsOnly = (value: string, maxLength = 9) =>
   value.replace(/\D/g, "").slice(0, maxLength);
@@ -56,6 +73,7 @@ export function NewBillClient({
   priceLow,
   priceHigh,
   cashierName,
+  shop,
 }: NewBillClientProps) {
   const rowIdRef = useRef(1);
 
@@ -73,7 +91,39 @@ export function NewBillClient({
   const [formError, setFormError] = useState<string | null>(null);
   const [successBill, setSuccessBill] = useState<LastBill | null>(null);
   const [lastBill, setLastBill] = useState<LastBill | null>(null);
+  const [autoPrint, setAutoPrint] = useState(false);
+  const [printJob, setPrintJob] = useState<LastBill | null>(null);
   const customerNameRef = useRef<HTMLInputElement>(null);
+
+  // Remember the auto-print preference across sessions (default: off).
+  useEffect(() => {
+    try {
+      // Hydrate the persisted preference once on mount (default: off).
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setAutoPrint(window.localStorage.getItem(AUTO_PRINT_KEY) === "1");
+    } catch {
+      // localStorage unavailable — keep default (off)
+    }
+  }, []);
+
+  const toggleAutoPrint = useCallback(() => {
+    setAutoPrint((value) => {
+      const next = !value;
+      try {
+        window.localStorage.setItem(AUTO_PRINT_KEY, next ? "1" : "0");
+      } catch {
+        // ignore persistence errors
+      }
+      return next;
+    });
+  }, []);
+
+  // When a print job is queued, print as soon as the receipt is in the DOM.
+  useEffect(() => {
+    if (!printJob) return;
+    const timer = setTimeout(() => window.print(), 100);
+    return () => clearTimeout(timer);
+  }, [printJob]);
 
   // ---- Derived values (same pure function as the server) ----------------
   const totals = useMemo(
@@ -177,15 +227,51 @@ export function NewBillClient({
       return;
     }
 
+    // Snapshot the receipt BEFORE the form resets — same pure math as server.
+    const receiptItems: ReceiptItem[] = [];
+    if (lowQty > 0) {
+      receiptItems.push({
+        description: `Rs. ${priceLow} Item`,
+        quantity: lowQty,
+        subtotal: priceLow * lowQty,
+      });
+    }
+    if (highQty > 0) {
+      receiptItems.push({
+        description: `Rs. ${priceHigh} Item`,
+        quantity: highQty,
+        subtotal: priceHigh * highQty,
+      });
+    }
+    for (const row of otherRows) {
+      const price = Number(row.price) || 0;
+      const qty = Number(row.quantity) || 0;
+      if (price <= 0 || qty <= 0) continue;
+      receiptItems.push({
+        description: "Other Price",
+        quantity: qty,
+        subtotal: price * qty,
+      });
+    }
+
     const saved: LastBill = {
       billNo: result.billNo,
+      createdAt: result.createdAt,
       total: result.total,
       received: result.received,
       remaining: result.remaining,
       change: result.change,
+      items: receiptItems,
+      customerName: remaining > 0 ? customerName.trim() : null,
+      customerPhone:
+        remaining > 0 && customerPhone.trim() ? customerPhone.trim() : null,
     };
     setSuccessBill(saved);
     setLastBill(saved);
+    if (autoPrint) {
+      // Queue the print on a fresh object so the effect always re-fires.
+      setPrintJob({ ...saved });
+    }
     resetForm();
   }, [
     saving,
@@ -199,6 +285,9 @@ export function NewBillClient({
     otherRows,
     tenderedValue,
     resetForm,
+    autoPrint,
+    priceLow,
+    priceHigh,
   ]);
 
   // Keep a ref to the latest save handler so the Enter-key listener never
@@ -231,7 +320,8 @@ export function NewBillClient({
 
   // ---- Render -----------------------------------------------------------
   return (
-    <div className="mx-auto w-full max-w-7xl">
+    <>
+    <div className="mx-auto w-full max-w-7xl print:hidden">
       {/* Success toast */}
       {successBill && (
         <div
@@ -647,6 +737,35 @@ export function NewBillClient({
 
           {/* --- Save --- */}
           <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            {/* Auto print toggle (persisted in localStorage) */}
+            <div className="mb-3 flex items-center justify-between gap-3 rounded-2xl bg-slate-50 px-4 py-2.5">
+              <label
+                htmlFor="auto-print-toggle"
+                className="flex cursor-pointer items-center gap-2 text-sm font-bold text-slate-600"
+              >
+                <Printer className="h-5 w-5 text-slate-500" />
+                Auto print receipt
+                <span className="font-medium text-slate-400">(after save)</span>
+              </label>
+              <button
+                id="auto-print-toggle"
+                type="button"
+                role="switch"
+                aria-checked={autoPrint}
+                aria-label="Auto print receipt after saving"
+                onClick={toggleAutoPrint}
+                className={`relative h-8 w-14 shrink-0 touch-manipulation rounded-full transition-colors ${
+                  autoPrint ? "bg-brand-600" : "bg-slate-300"
+                }`}
+              >
+                <span
+                  className={`absolute left-1 top-1 h-6 w-6 rounded-full bg-white shadow transition-transform ${
+                    autoPrint ? "translate-x-6" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </div>
+
             {formError && (
               <div
                 role="alert"
@@ -706,10 +825,41 @@ export function NewBillClient({
                   <span className="text-emerald-300">Exact</span>
                 )}
               </div>
+              <button
+                type="button"
+                onClick={() => setPrintJob({ ...lastBill })}
+                aria-label={`Print receipt for bill ${lastBill.billNo}`}
+                className="flex h-12 touch-manipulation items-center gap-2 rounded-xl bg-white/10 px-4 text-sm font-extrabold text-white ring-1 ring-white/20 transition hover:bg-white/20 active:scale-[0.97]"
+              >
+                <Printer className="h-5 w-5" />
+                Print
+              </button>
             </div>
           )}
         </div>
       </div>
     </div>
+
+    {/* Print-only receipt (never visible on screen) */}
+    {printJob && (
+      <div className="hidden print:block">
+        <Receipt
+          shopName={shop.shopName}
+          address={shop.address}
+          phone={shop.phone}
+          footer={shop.receiptFooter}
+          paperWidthMm={shop.paperWidthMm}
+          billNo={printJob.billNo}
+          createdAt={new Date(printJob.createdAt)}
+          items={printJob.items}
+          total={printJob.total}
+          received={printJob.received}
+          remaining={printJob.remaining}
+          customerName={printJob.customerName ?? null}
+          customerPhone={printJob.customerPhone ?? null}
+        />
+      </div>
+    )}
+    </>
   );
 }
