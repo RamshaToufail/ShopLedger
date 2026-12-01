@@ -1,0 +1,103 @@
+// Shop Ledger — Prisma schema
+// Data model from docs/shop-ledger-spec.md (section 6).
+// Business rules:
+//   - All money is stored as INTEGER rupees (no floats/decimals).
+//   - total     = sum of item subtotals
+//   - remaining = max(total - received, 0)
+//   - Voided bills are excluded from all reports.
+//   - Use a DB transaction when saving a bill with its items.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  CASHIER
+}
+
+enum BillStatus {
+  ACTIVE
+  VOIDED
+}
+
+enum ItemType {
+  FIXED_80
+  FIXED_120
+  OTHER
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  username  String   @unique
+  password  String
+  role      Role     @default(CASHIER)
+  bills     Bill[]
+  createdAt DateTime @default(now())
+}
+
+model Bill {
+  id            String     @id @default(cuid())
+  billNo        Int        @unique @default(autoincrement())
+  createdAt     DateTime   @default(now())
+  total         Int
+  received      Int
+  remaining     Int        @default(0)
+  status        BillStatus @default(ACTIVE)
+  voidReason    String?
+  customerName  String?
+  customerPhone String?
+  createdById   String
+  createdBy     User       @relation(fields: [createdById], references: [id])
+  items         BillItem[]
+  payments      Payment[]
+
+  @@index([createdAt])
+}
+
+model BillItem {
+  id       String   @id @default(cuid())
+  billId   String
+  bill     Bill     @relation(fields: [billId], references: [id], onDelete: Cascade)
+  type     ItemType
+  price    Int
+  quantity Int
+  subtotal Int
+}
+
+model Payment {
+  // later payments against remaining balance
+  id     String   @id @default(cuid())
+  billId String
+  bill   Bill     @relation(fields: [billId], references: [id])
+  amount Int
+  paidAt DateTime @default(now())
+}
+
+model DailyClosing {
+  id           String   @id @default(cuid())
+  date         DateTime @unique
+  expectedCash Int
+  actualCash   Int
+  difference   Int
+  notes        String?
+  closedById   String
+  createdAt    DateTime @default(now())
+}
+
+model Setting {
+  id            Int     @id @default(1)
+  shopName      String  @default("Shop Ledger")
+  address       String?
+  phone         String?
+  priceLow      Int     @default(80)
+  priceHigh     Int     @default(120)
+  receiptFooter String  @default("Thank You!")
+  paperWidthMm  Int     @default(80)
+}
