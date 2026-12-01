@@ -2,7 +2,7 @@
 
 Fast billing / POS web app for a busy shop. ~90% of products cost **Rs. 80** or **Rs. 120**; the rest use "Other Price". Money is stored as **integer rupees** only.
 
-**Phase 1:** project setup + Prisma schema + seed. **Phase 2:** authentication (JWT cookie session) + role-based route protection + app layout (sidebar/top bar) + placeholder pages. Billing screens come in later phases.
+**Phase 1:** project setup + Prisma schema + seed. **Phase 2:** authentication (JWT cookie session) + role-based route protection + app layout (sidebar/top bar). **Phase 3:** New Bill screen (tap-to-add Rs. 80/Rs. 120 buttons, optional Other Price rows, received/return math, save via transaction, auto form reset). Billing screens for History/Reports come in later phases.
 
 ## Tech stack
 
@@ -96,8 +96,42 @@ Sign in at `/login` (credentials from the seed):
 - Sidebar shows only screens the role may access; exactly one menu item is
   highlighted at a time; menu collapses into a drawer below `lg` breakpoints.
 - Logout is in the sidebar (bottom) and clears the session cookie.
-- Placeholder pages ("Coming in Phase X") exist for `/dashboard`, `/new-bill`,
+- Remaining placeholder pages ("Coming in Phase X") exist for `/dashboard`,
   `/sales-history`, `/reports`, `/daily-closing`, `/settings`.
+
+## Phase 3 — New Bill
+
+`/new-bill` (both roles) is the cashier home:
+
+- Two big buttons (**min 96px tall**): tap adds 1 item of the fixed price; the
+  button shows running `qty` and `price x qty = subtotal`. Small **−** button
+  removes one (never below 0). Prices come from the `Setting` table
+  (`priceLow` / `priceHigh`) — never hardcoded.
+- **Other Price** (optional): add rows with price + quantity (positive
+  integers only), subtotal computed automatically, delete per row.
+- **Bill Summary**: subtotal per category + big Grand Total.
+- **Received Amount** defaults to the Grand Total and follows it until the
+  cashier edits it (quick buttons: Exact, 500, 1000, 5000).
+  - Received > total → large **Return: Rs. X** (change is *not* stored in the bill).
+  - Received < total → **Remaining: Rs. X** and Customer Name (required) + Phone
+    (optional) fields appear.
+- **Save Bill** recomputes everything server-side (prices from Settings,
+  totals via `src/lib/billing.ts`), writes Bill + BillItems in one Prisma
+  transaction, and stores `received = min(tendered, total)` — so Daily Closing
+  cash math stays correct. Voided bills aside, nothing is ever deleted here.
+- After saving: the form resets for the next customer, a small "Bill #N saved"
+  toast appears, and a **Last Bill** strip shows no./total/received/return.
+  No redirect, no popups. **Enter** saves; the button is disabled while saving.
+- Printing is Phase 4 (not implemented here).
+
+### Money math & tests
+
+`src/lib/billing.ts` is a pure, integer-only module shared by client and
+server (totals, tendered/received/remaining/change). Run its unit tests:
+
+```bash
+npm test
+```
 
 ## Useful commands
 
@@ -106,6 +140,7 @@ npm run dev      # dev server
 npm run build    # production build
 npm run start    # serve production build
 npm run lint     # ESLint
+npm test         # vitest unit tests (billing math)
 npm run seed     # same as: npx prisma db seed
 npx prisma studio  # browse the database in a GUI
 ```
@@ -119,7 +154,7 @@ app/
   login/              Sign-in page (public)
   (protected)/        Route group behind auth (layout = sidebar + top bar)
     dashboard/        [OWNER]  placeholder — Phase 6
-    new-bill/         [ALL]    placeholder — Phase 3
+    new-bill/         [ALL]    New Bill screen (Phase 3)
     sales-history/    [ALL]    placeholder — Phase 4
     reports/          [OWNER]  placeholder — Phase 6
     daily-closing/    [OWNER]  placeholder — Phase 5
@@ -133,6 +168,8 @@ src/
   lib/jwt.ts          JWT sign/verify (jose), session cookie name + TTL
   lib/session.ts      getSession / requireUser / requireRole helpers
   lib/actions/auth.ts Server Actions: login, logout (Zod-validated)
+  lib/actions/bill.ts Server Action: saveBill (Zod + Prisma transaction)
+  lib/billing.ts      Pure integer money math (shared client/server)
   components/app-shell/  Sidebar, TopBar, nav config (single source of truth)
 docs/                 Spec + screen reference images
 docs/shop-ledger-spec.md   Main product spec — read this first
