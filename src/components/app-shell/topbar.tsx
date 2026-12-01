@@ -27,7 +27,7 @@ export function TopBar({ user, pathname, onMenuClick }: TopBarProps) {
   }).format(new Date());
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center gap-2 border-b border-slate-200 bg-white px-3 sm:gap-4 sm:px-6">
+    <header className="sticky top-0 z-20 flex h-16 items-center gap-2 border-b border-slate-200 bg-white px-3 print:hidden sm:gap-4 sm:px-6">
       <button
         type="button"
         onClick={onMenuClick}

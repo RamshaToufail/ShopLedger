@@ -36,6 +36,8 @@ export type SaveBillResult =
       remaining: number;
       /** change the customer should get back (not stored) */
       change: number;
+      /** ISO timestamp of the created bill (for the receipt) */
+      createdAt: string;
     }
   | { ok: false; error: string };
 
@@ -122,7 +124,13 @@ export async function saveBill(input: unknown): Promise<SaveBillResult> {
           createdById: session.userId,
           items: { create: items },
         },
-        select: { billNo: true, total: true, received: true, remaining: true },
+        select: {
+          billNo: true,
+          total: true,
+          received: true,
+          remaining: true,
+          createdAt: true,
+        },
       })
     );
 
@@ -133,6 +141,7 @@ export async function saveBill(input: unknown): Promise<SaveBillResult> {
       received: bill.received,
       remaining: bill.remaining,
       change: settlement.change,
+      createdAt: bill.createdAt.toISOString(),
     };
   } catch (error) {
     console.error("saveBill: transaction failed", error);

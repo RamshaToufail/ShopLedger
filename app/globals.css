@@ -1,3 +1,14 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Thermal-print output: only the .print-only receipt is shown. */
+@page {
+  margin: 4mm;
+}
+
+@media print {
+  body {
+    background: #fff !important;
+  }
+}

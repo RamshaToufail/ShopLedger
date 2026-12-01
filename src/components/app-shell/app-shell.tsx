@@ -42,7 +42,7 @@ export function AppShell({ user, children }: AppShellProps) {
   }, [sidebarOpen]);
 
   return (
-    <div className="min-h-screen bg-slate-100">
+    <div className="min-h-screen bg-slate-100 print:bg-white">
       <Sidebar
         user={user}
         pathname={pathname}
@@ -56,7 +56,7 @@ export function AppShell({ user, children }: AppShellProps) {
           type="button"
           aria-label="Close menu"
           onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-navy-900/50 backdrop-blur-[2px] lg:hidden"
+          className="fixed inset-0 z-30 bg-navy-900/50 backdrop-blur-[2px] lg:hidden print:hidden"
         />
       )}
 
@@ -66,7 +66,7 @@ export function AppShell({ user, children }: AppShellProps) {
           pathname={pathname}
           onMenuClick={() => setSidebarOpen((open) => !open)}
         />
-        <main className="flex-1 p-4 sm:p-6">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 print:p-0">{children}</main>
       </div>
     </div>
   );
