@@ -43,7 +43,6 @@ async function constructSandboxClient(): Promise<PrismaClientType | null> {
       { adapter: new adapterModule.PrismaPg(pool) }
     );
   } catch (error) {
-    // eslint-disable-next-line no-console
     console.error("SHOPLEDGER_TEST_CLIENT could not be loaded:", error);
     return null;
   }
