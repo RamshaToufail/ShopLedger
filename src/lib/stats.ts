@@ -127,6 +127,9 @@ export async function getRemainingBefore(end: Date): Promise<number> {
 
 /* ------------------------------------------------------------------ */
 /* Chart buckets (raw SQL — Postgres-side GROUP BY)                   */
+/* Day/hour keys are Asia/Karachi civil time derived from UTC-stored  */
+/* naive timestamps: first stamp them as UTC (absolute instant),      */
+/* then convert to Karachi wall time. Session-timezone independent.   */
 /* ------------------------------------------------------------------ */
 
 export type DailyRow = { day: string; sales: number; received: number; bills: number };
@@ -134,7 +137,7 @@ export type DailyRow = { day: string; sales: number; received: number; bills: nu
 /** ACTIVE bills per Karachi day in [start, end). */
 export async function getDailyRows(start: Date, end: Date): Promise<DailyRow[]> {
   return prisma.$queryRaw<DailyRow[]>`
-    SELECT to_char("createdAt" AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD') AS day,
+    SELECT to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD') AS day,
            COALESCE(SUM("total")::int, 0)    AS sales,
            COALESCE(SUM("received")::int, 0) AS received,
            COUNT(*)::int                     AS bills
@@ -152,7 +155,7 @@ export async function getPaymentsByDay(
   end: Date,
 ): Promise<{ day: string; amount: number }[]> {
   return prisma.$queryRaw<{ day: string; amount: number }[]>`
-    SELECT to_char(p."paidAt" AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD') AS day,
+    SELECT to_char((p."paidAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD') AS day,
            COALESCE(SUM(p."amount")::int, 0) AS amount
     FROM "Payment" p
     JOIN "Bill" b ON b."id" = p."billId"
@@ -168,7 +171,7 @@ export type HourlyRow = { hour: number; sales: number; received: number; bills: 
 /** ACTIVE bills per Karachi hour-of-day in [start, end). */
 export async function getHourlyRows(start: Date, end: Date): Promise<HourlyRow[]> {
   return prisma.$queryRaw<HourlyRow[]>`
-    SELECT EXTRACT(HOUR FROM "createdAt" AT TIME ZONE 'Asia/Karachi')::int AS hour,
+    SELECT EXTRACT(HOUR FROM ("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Karachi')::int AS hour,
            COALESCE(SUM("total")::int, 0)    AS sales,
            COALESCE(SUM("received")::int, 0) AS received,
            COUNT(*)::int                     AS bills
@@ -186,7 +189,7 @@ export async function getPaymentsByHour(
   end: Date,
 ): Promise<{ hour: number; amount: number }[]> {
   return prisma.$queryRaw<{ hour: number; amount: number }[]>`
-    SELECT EXTRACT(HOUR FROM p."paidAt" AT TIME ZONE 'Asia/Karachi')::int AS hour,
+    SELECT EXTRACT(HOUR FROM (p."paidAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Karachi')::int AS hour,
            COALESCE(SUM(p."amount")::int, 0) AS amount
     FROM "Payment" p
     JOIN "Bill" b ON b."id" = p."billId"
