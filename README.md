@@ -8,6 +8,17 @@ Fast billing / POS web app for a busy shop. ~90% of products cost **Rs. 80** or 
 
 Next.js (App Router) · TypeScript · Tailwind CSS · Prisma · PostgreSQL · bcryptjs · jose (JWT) · Zod
 
+## Security headers
+
+`next.config.mjs` sends baseline security headers on every route:
+
+- `X-Frame-Options: DENY` — the app cannot be embedded in a frame (clickjacking).
+- `X-Content-Type-Options: nosniff` — browsers must not MIME-sniff responses.
+- `Referrer-Policy: strict-origin-when-cross-origin` — full URL only same-origin; origin only cross-origin; nothing on downgrade to HTTP.
+- `Permissions-Policy: camera=(), microphone=(), geolocation=()` — sensors disabled.
+- `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload` — HTTPS enforced for 2 years (browsers ignore this on plain HTTP, so local dev still works; only production behind TLS is affected).
+- `Content-Security-Policy-Report-Only` — **report-only, not enforced.** Next.js emits inline scripts for hydration; a strict `script-src` would need a per-request nonce wired through middleware. The report-only policy (`default-src 'self'`) surfaces what would break via browser-console violations without breaking the app. Do not promote it to enforced mode until a nonce-based `script-src` replaces `'unsafe-inline'`/`'unsafe-eval'`.
+
 ## Prerequisites
 
 - Node.js 20.9+ (Node 22 recommended) and npm
