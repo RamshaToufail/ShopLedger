@@ -34,14 +34,19 @@ function isMissingSchemaError(error: unknown): boolean {
   return code === "P2022" || code === "P2021";
 }
 
-/** Build the user-facing message for an unexpected Prisma failure, including the code. */
+/** Build the user-facing message for an unexpected failure — never silent. */
 function prismaFailureMessage(fallback: string, error: unknown): string {
   const code = prismaCode(error);
   if (code === "P2003") {
     // Foreign key failed — the session's user no longer exists (DB was re-seeded/reset).
     return "Your login session points at a user that no longer exists — log out and log in again.";
   }
-  return code ? `${fallback} (${code})` : fallback;
+  const name = error instanceof Error ? error.name : null;
+  if (process.env.NODE_ENV !== "production") {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    return `${fallback} [${name ?? "Error"}${code ? ` ${code}` : ""}] ${message}`;
+  }
+  return code ? `${fallback} (${code})` : name ? `${fallback} (${name})` : fallback;
 }
 
 export type CloseDayResult =
@@ -142,7 +147,7 @@ export async function closeDay(input: unknown): Promise<CloseDayResult> {
       },
     });
   } catch (error) {
-    console.error("closeDay: create failed", error);
+    console.error("[closeDay] create failed:", error);
     if (isMissingSchemaError(error)) {
       return {
         ok: false,
