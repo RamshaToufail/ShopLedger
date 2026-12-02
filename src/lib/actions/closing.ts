@@ -21,6 +21,13 @@ const closeDaySchema = z.object({
   notes: z.string().trim().max(500, "Notes too long (max 500 characters).").optional(),
 });
 
+
+/** P2022 = column missing, P2021 = table missing — i.e. schema migration not applied yet. */
+function isMissingSchemaError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "P2022" || code === "P2021";
+}
+
 export type CloseDayResult =
   | {
       ok: true;
@@ -120,6 +127,13 @@ export async function closeDay(input: unknown): Promise<CloseDayResult> {
     });
   } catch (error) {
     console.error("closeDay: create failed", error);
+    if (isMissingSchemaError(error)) {
+      return {
+        ok: false,
+        error:
+          "Database is not migrated yet — run: npx prisma migrate dev --name phase5 (offline server: npx prisma migrate deploy).",
+      };
+    }
     return {
       ok: false,
       error: "Could not close the day (maybe it was just closed by someone else).",

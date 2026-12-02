@@ -15,6 +15,13 @@ const receivePaymentSchema = z.object({
     .max(100_000_000),
 });
 
+
+/** P2022 = column missing, P2021 = table missing — i.e. schema migration not applied yet. */
+function isMissingSchemaError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "P2022" || code === "P2021";
+}
+
 export type ReceivePaymentResult =
   | {
       ok: true;
@@ -101,6 +108,13 @@ export async function receivePayment(
     });
   } catch (error) {
     console.error("receivePayment: transaction failed", error);
+    if (isMissingSchemaError(error)) {
+      return {
+        ok: false,
+        error:
+          "Database is not migrated yet — run: npx prisma migrate dev --name phase5 (offline server: npx prisma migrate deploy).",
+      };
+    }
     return { ok: false, error: "Could not save the payment. Please try again." };
   }
 }

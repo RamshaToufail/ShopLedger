@@ -108,13 +108,19 @@ export function ReceivePaymentButton({
     }
     setPending(true);
     setError(null);
-    const result = await receivePayment({ billNo: bill.billNo, amount: value });
-    setPending(false);
-    if (!result.ok) {
-      setError(result.error);
-      return;
+    try {
+      const result = await receivePayment({ billNo: bill.billNo, amount: value });
+      setPending(false);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setSuccess(result);
+    } catch (actionError) {
+      console.error("receivePayment action threw", actionError);
+      setPending(false);
+      setError("Could not reach the server. Check the connection and try again.");
     }
-    setSuccess(result);
   };
 
   const receiptProps: PaymentReceiptProps | null = success
@@ -252,7 +258,7 @@ export function ReceivePaymentButton({
                 >
                   Amount Received (Rs.)
                 </label>
-                <div className="mt-1 flex gap-2">
+                <div className="mt-1 flex flex-col gap-2">
                   <input
                     id="payment-amount"
                     type="text"
@@ -272,14 +278,15 @@ export function ReceivePaymentButton({
                         void submit();
                       }
                     }}
-                    className="h-14 flex-1 rounded-2xl border-2 border-slate-200 px-4 text-2xl font-black tabular-nums outline-none focus:border-brand-600 focus:ring-4 focus:ring-brand-600/20"
+                    className="h-14 w-full rounded-2xl border-2 border-slate-200 px-4 text-2xl font-black tabular-nums outline-none focus:border-brand-600 focus:ring-4 focus:ring-brand-600/20"
                   />
                   <button
                     type="button"
                     disabled={pending}
                     onClick={() => submit(String(bill.remaining))}
-                    className="h-14 touch-manipulation rounded-2xl border-2 border-brand-600 px-4 text-sm font-extrabold text-brand-700 hover:bg-blue-50 disabled:opacity-50"
+                    className="flex h-14 w-full touch-manipulation items-center justify-center gap-2 rounded-2xl border-2 border-blue-200 bg-blue-50 px-4 text-base font-extrabold text-blue-800 transition hover:border-blue-300 hover:bg-blue-100 active:scale-[0.98] disabled:opacity-50"
                   >
+                    <Banknote className="h-5 w-5" />
                     Full ({formatRs(bill.remaining)})
                   </button>
                 </div>
