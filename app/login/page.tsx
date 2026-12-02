@@ -3,15 +3,18 @@ import { redirect } from "next/navigation";
 import { Store } from "lucide-react";
 import { LoginForm } from "./login-form";
 import { getSession, homePathForRole } from "@/lib/session";
+import { getShopSettings } from "@/lib/settings";
 
-export const metadata: Metadata = {
-  title: "Sign In — Shop Ledger",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const shop = await getShopSettings();
+  return { title: `Sign In — ${shop.shopName}` };
+}
 
 export default async function LoginPage() {
   // Already signed in? Go straight to the role home.
   const session = await getSession();
   if (session) redirect(homePathForRole(session.role));
+  const shop = await getShopSettings();
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-navy-900 p-4 sm:p-8">
@@ -20,7 +23,9 @@ export default async function LoginPage() {
           <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-600">
             <Store className="h-9 w-9 text-white" strokeWidth={2.2} />
           </div>
-          <h1 className="mt-4 text-3xl font-bold text-navy-900">Shop Ledger</h1>
+          <h1 className="mt-4 break-words text-3xl font-bold text-navy-900">
+            {shop.shopName}
+          </h1>
           <p className="mt-1 text-sm font-medium text-slate-500">
             Sign in to start billing
           </p>

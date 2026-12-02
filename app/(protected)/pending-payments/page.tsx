@@ -5,6 +5,7 @@ import { HandCoins, Inbox, UserRound } from "lucide-react";
 import { BillStatus } from "@prisma/client";
 import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { DEFAULT_SHOP_SETTINGS, getShopSettings } from "@/lib/settings";
 import { paidSoFar } from "@/lib/payments";
 import { formatKarachiDateTime, formatRs } from "@/lib/format";
 import { ReceivePaymentButton } from "@/components/payments/receive-payment-dialog";
@@ -51,19 +52,7 @@ export default async function PendingPaymentsPage({
     ...searchFilter,
   };
 
-  let setting: {
-    shopName: string;
-    address: string | null;
-    phone: string | null;
-    receiptFooter: string;
-    paperWidthMm: number;
-  } = {
-    shopName: "Shop Ledger",
-    address: null,
-    phone: null,
-    receiptFooter: "Thank You!",
-    paperWidthMm: 80,
-  };
+  let setting: Awaited<ReturnType<typeof getShopSettings>> = DEFAULT_SHOP_SETTINGS;
   let dbError: string | null = null;
   let bills: {
     billNo: number;
@@ -77,8 +66,7 @@ export default async function PendingPaymentsPage({
   }[] = [];
 
   try {
-    setting =
-      (await prisma.setting.findUnique({ where: { id: 1 } })) ?? setting;
+    setting = await getShopSettings();
     bills = await prisma.bill.findMany({
       where: pendingWhere,
       orderBy: { createdAt: "asc" }, // oldest first
@@ -106,6 +94,7 @@ export default async function PendingPaymentsPage({
     phone: setting.phone,
     receiptFooter: setting.receiptFooter,
     paperWidthMm: setting.paperWidthMm,
+    showAddressOnReceipt: setting.showAddressOnReceipt,
   };
 
   return (

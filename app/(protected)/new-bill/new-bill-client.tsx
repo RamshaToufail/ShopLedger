@@ -36,6 +36,7 @@ type ShopInfo = {
   phone: string | null;
   receiptFooter: string;
   paperWidthMm: number;
+  showAddressOnReceipt: boolean;
 };
 
 type NewBillClientProps = {
@@ -870,6 +871,7 @@ export function NewBillClient({
           phone={shop.phone}
           footer={shop.receiptFooter}
           paperWidthMm={shop.paperWidthMm}
+          showAddressInfo={shop.showAddressOnReceipt}
           billNo={printJob.billNo}
           createdAt={new Date(printJob.createdAt)}
           items={printJob.items}

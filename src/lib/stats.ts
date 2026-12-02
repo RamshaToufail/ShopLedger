@@ -213,3 +213,32 @@ export async function getItemBreakdownRows(start: Date, end: Date) {
     amount: (row._sum.subtotal ?? 0) as number,
   }));
 }
+
+export type ItemPriceSpreadRow = {
+  type: "FIXED_80" | "FIXED_120" | "OTHER";
+  price: number;
+  quantity: number;
+};
+
+/**
+ * Distinct prices seen per item type in [start, end). Used to detect a
+ * mid-period price change mixing old and new prices inside one category
+ * (e.g. Rs. 80 and Rs. 100 items both stored as FIXED_80).
+ */
+export async function getItemPriceSpreadRows(
+  start: Date,
+  end: Date,
+): Promise<ItemPriceSpreadRow[]> {
+  const rows = await prisma.billItem.groupBy({
+    by: ["type", "price"],
+    where: {
+      bill: { status: BillStatus.ACTIVE, createdAt: { gte: start, lt: end } },
+    },
+    _sum: { quantity: true },
+  });
+  return rows.map((row) => ({
+    type: row.type as "FIXED_80" | "FIXED_120" | "OTHER",
+    price: row.price,
+    quantity: row._sum.quantity ?? 0,
+  }));
+}

@@ -3,6 +3,7 @@ import {
   CalendarCheck2,
   HandCoins,
   History,
+  KeyRound,
   LayoutDashboard,
   ReceiptText,
   Settings,
@@ -61,6 +62,12 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Settings",
     icon: Settings,
     roles: ["OWNER"],
+  },
+  {
+    href: "/account/password",
+    label: "Change Password",
+    icon: KeyRound,
+    roles: ["OWNER", "CASHIER"],
   },
 ];
 

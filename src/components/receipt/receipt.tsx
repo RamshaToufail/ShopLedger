@@ -10,6 +10,8 @@ export type ReceiptProps = {
   shopName: string;
   address?: string | null;
   phone?: string | null;
+  /** "Show address and phone on receipt" toggle — defaults to true. */
+  showAddressInfo?: boolean;
   footer: string;
   /** 58 or 80 */
   paperWidthMm: number;
@@ -34,6 +36,7 @@ export function Receipt({
   shopName,
   address,
   phone,
+  showAddressInfo = true,
   footer,
   paperWidthMm,
   billNo,
@@ -58,10 +61,10 @@ export function Receipt({
         <p className="text-center text-base font-extrabold uppercase tracking-wide">
           {shopName}
         </p>
-        {address && (
+        {showAddressInfo && address && (
           <p className="mt-0.5 text-center">{address}</p>
         )}
-        {phone && <p className="text-center">Tel: {phone}</p>}
+        {showAddressInfo && phone && <p className="text-center">Tel: {phone}</p>}
 
         <div className="my-2 border-t border-dashed border-neutral-400" />
 

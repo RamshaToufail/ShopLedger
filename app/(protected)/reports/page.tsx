@@ -22,10 +22,12 @@ import {
   getDailyRows,
   getHourlyRows,
   getItemBreakdownRows,
+  getItemPriceSpreadRows,
   getPaymentsByDay,
   getPaymentsByHour,
   getPeriodStats,
 } from "@/lib/stats";
+import { getShopSettings } from "@/lib/settings";
 import {
   computeItemBreakdown,
   fillDailyBuckets,
@@ -84,6 +86,11 @@ export default async function ReportsPage({
   let hourlyPoints: { label: string; sales: number; bills: number }[] = [];
   let breakdown = computeItemBreakdown([]);
   let topDays: { day: string; sales: number; bills: number }[] = [];
+  let mixedPriceNote: string | null = null;
+  // Never throws — returns defaults if the DB is down.
+  const shop = await getShopSettings();
+  const priceLow = shop.priceLow;
+  const priceHigh = shop.priceHigh;
 
   try {
     const [
@@ -93,6 +100,7 @@ export default async function ReportsPage({
       hourlyRows,
       paymentsByHour,
       itemRows,
+      spreadRows,
     ] = await Promise.all([
       getPeriodStats(period.start, period.end),
       getDailyRows(period.start, period.end),
@@ -100,7 +108,37 @@ export default async function ReportsPage({
       getHourlyRows(period.start, period.end),
       getPaymentsByHour(period.start, period.end),
       getItemBreakdownRows(period.start, period.end),
+      getItemPriceSpreadRows(period.start, period.end),
     ]);
+
+    const lowPrices = [
+      ...new Set(
+        spreadRows
+          .filter((row) => row.type === "FIXED_80")
+          .map((row) => row.price),
+      ),
+    ].sort((a, b) => a - b);
+    const highPrices = [
+      ...new Set(
+        spreadRows
+          .filter((row) => row.type === "FIXED_120")
+          .map((row) => row.price),
+      ),
+    ].sort((a, b) => a - b);
+    mixedPriceNote =
+      lowPrices.length > 1 || highPrices.length > 1
+        ? [
+            lowPrices.length > 1
+              ? `Low-price category mein Rs. ${lowPrices.join(" / Rs. ")} — purani aur nayi price dono`
+              : null,
+            highPrices.length > 1
+              ? `High-price category mein Rs. ${highPrices.join(" / Rs. ")} — purani aur nayi price dono`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ") +
+          " (prices change hui hain is period mein — category totals mixed ho sakte hain)"
+        : null;
 
     stats = statsRes;
 
@@ -353,8 +391,8 @@ export default async function ReportsPage({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {[
-                      { label: "Rs. 80 items", entry: breakdown.fixed80, bar: "bg-brand-600" },
-                      { label: "Rs. 120 items", entry: breakdown.fixed120, bar: "bg-emerald-600" },
+                      { label: `Rs. ${priceLow} items`, entry: breakdown.fixed80, bar: "bg-brand-600" },
+                      { label: `Rs. ${priceHigh} items`, entry: breakdown.fixed120, bar: "bg-emerald-600" },
                       { label: "Other", entry: breakdown.other, bar: "bg-slate-400" },
                     ].map(({ label, entry, bar }) => (
                       <tr key={label} className="align-middle">
@@ -391,6 +429,14 @@ export default async function ReportsPage({
                   </tbody>
                 </table>
               </div>
+              {mixedPriceNote && (
+                <p
+                  role="note"
+                  className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold leading-snug text-amber-900"
+                >
+                  Price change note: {mixedPriceNote}
+                </p>
+              )}
             </section>
 
             {/* ---------- Top days ---------- */}

@@ -9,9 +9,10 @@ import { TopBar } from "./topbar";
 type AppShellProps = {
   user: { name: string; username: string; role: SessionRole };
   children: React.ReactNode;
+  shopName?: string;
 };
 
-export function AppShell({ user, children }: AppShellProps) {
+export function AppShell({ user, children, shopName }: AppShellProps) {
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -48,6 +49,7 @@ export function AppShell({ user, children }: AppShellProps) {
         pathname={pathname}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
+        shopName={shopName}
       />
 
       {/* Drawer overlay (tablet / phone only) */}

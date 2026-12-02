@@ -85,6 +85,11 @@ Sign in at `/login` (credentials from the seed):
 | Owner   | `owner`   | `owner123`   | `/dashboard`| Dashboard, New Bill, Sales History, Reports, Daily Closing, Settings |
 | Cashier | `cashier` | `cashier123` | `/new-bill` | New Bill, Sales History only                 |
 
+> Default passwords are for local development only. In production the seed
+> refuses to run without `SEED_OWNER_PASSWORD` / `SEED_CASHIER_PASSWORD` —
+> see "Phase 7 — Settings" below. Everyone should change their password after
+> first sign in (`/account/password`).
+
 - Passwords are checked with bcrypt against the `User` table.
 - Session = JWT (HS256, signed with `AUTH_SECRET`) in an `httpOnly` + `sameSite=lax`
   cookie (`secure` in production), expiring after **12 hours**.
@@ -367,6 +372,134 @@ to Prisma 7, which is out of scope for this phase and was not applied. Revisit
 when upgrading Prisma. Runtime builds are unaffected (no vulnerable code path is
 used by the app directly).
 
+## Phase 7 — Settings
+
+**The final phase. No new features beyond this are planned.**
+
+### `/settings` (OWNER only)
+
+Left section menu + panel on the right (like the reference screen):
+
+- **General Settings** — Shop Name, Address, Phone. Zod-validated, saved via
+  Server Action with a clear success/error message. The shop name is now read
+  from the database everywhere it appears: the **sidebar brand**, the **login
+  screen** (and its `<title>`), and every **receipt** (via the shared
+  `getShopSettings()` loader in `src/lib/settings.ts` — previously hardcoded
+  "Shop Ledger").
+- **Price Settings** — `priceLow` / `priceHigh` (defaults 80 / 120), positive
+  whole rupees, **Price Low must be < Price High** (validated server-side and
+  unit-tested). An always-visible warning explains: *"Naye prices sirf aage ke
+  bills par lagenge, purane bills nahi badlenge."* — existing `BillItem`s are
+  **never** rewritten (they store the price charged at the time); only New Bill
+  buttons change. Reports → Item Breakdown labels the two fixed categories with
+  the **current** Setting prices (`Rs. <priceLow> items`, `Rs. <priceHigh>
+  items`) — `BillItem.type` (`FIXED_80` / `FIXED_120`) is interpreted purely as
+  "low-price" / "high-price". If a period mixes old and new prices inside one
+  category, Reports shows a small **price-change note** listing the prices found.
+- **Receipt Settings** — Receipt Footer text, Paper Width (**58 or 80 mm**
+  select only), and a **Show address and phone on receipt** toggle
+  (`Setting.showAddressOnReceipt`). Live preview renders the **same
+  `<Receipt />` component** used for real bills — footer/width/toggle react as
+  you type. Shop name/address/phone come from General Settings.
+- **Users** (owner only) — list of all accounts (name, username, role, active /
+  locked status). The owner can **reset any cashier's password** (new password
+  entered inline; also unlocks a locked account) and **create a new CASHIER
+  account**. Owner accounts cannot be edited/reset/deleted from here and roles
+  never change — the owner changes their own password via Change Password.
+  Passwords are bcrypt-hashed, never stored or logged in plain text.
+- **Change Password** — available to **both roles** via `/account/password`
+  (sidebar link for everyone). Current password, new password, confirm.
+  Rules: at least **8 characters**, must differ from the current password, and
+  **common passwords are rejected** (`owner123`, `cashier123`, `password123`, …).
+  The current password is verified with bcrypt before the new one is hashed and
+  saved. On success the **session cookie is deleted and the browser is sent
+  back to `/login`**. A password change also clears any login lockout.
+
+### Login brute-force protection
+
+- `User.failedLoginCount` and `User.lockedUntil` (new columns, committed
+  migration `20261202065831_phase7_settings_lockout`).
+- After **5 consecutive wrong attempts**, the username is locked for
+  **15 minutes** with a clear message ("try again in N minutes"). The counter
+  resets at lock time, and a successful login clears it. While locked, attempts
+  are rejected before any password check.
+- State is stored **in the database, not in memory** — correct on serverless
+  (Vercel) where instances don't share RAM.
+- Wrong username and wrong password produce the **same** message
+  (`Invalid username or password.`) — no account-enumeration via the error
+  text. (A lock message necessarily shows that the account exists; that is the
+  intended, user-friendly behavior.)
+- Passwords for seed accounts: in **production** (`NODE_ENV=production`) the
+  seed **refuses to run** unless `SEED_OWNER_PASSWORD` and
+  `SEED_CASHIER_PASSWORD` are set — default passwords (`owner123` /
+  `cashier123`) must never be used for a real deployment. See `.env.example`.
+
+### IMPORTANT — run the migrations before using this build
+
+This phase changed the schema (`User.failedLoginCount`, `User.lockedUntil`,
+`Setting.showAddressOnReceipt`). The migration is committed as
+`prisma/migrations/20261202065831_phase7_settings_lockout/migration.sql` and is
+idempotent (`ADD COLUMN IF NOT EXISTS`).
+
+**Local development:**
+
+```bash
+npx prisma migrate dev
+```
+
+**Production (e.g. Vercel build step / on your machine against prod DB):**
+
+```bash
+npx prisma migrate deploy
+```
+
+Until it runs: login still works (lockout columns read as logged-out values
+and writes will error loudly in the server logs — the login action surfaces
+"Login service is unavailable" if the lookup itself fails), and the receipt
+address toggle falls back to "shown". Best to just run the migration.
+
+### What changed vs earlier phases (read this)
+
+- New shared **`src/lib/settings.ts`** — one cached `getShopSettings()` loader
+  (React `cache()` per request, never throws, safe defaults). The duplicated
+  per-page Setting loaders (New Bill, Bill Details, Pending Payments) were
+  removed in favour of it.
+- **`<Receipt />` / `<PaymentReceipt />`** accept an optional `showAddressInfo`
+  prop (default `true`) implementing the address/phone toggle everywhere
+  receipts render (New Bill, Bill Details, payment dialog).
+- **Sidebar/login brand** now come from `Setting.shopName` — no behavior
+  change otherwise.
+- **Reports Item Breakdown** labels use current Setting prices; a price-change
+  note appears when a category mixes old and new prices in the selected period.
+- **Login action** now implements lockout + uniform credential errors.
+- New pure, unit-tested modules: `src/lib/password.ts`, `src/lib/lockout.ts`,
+  `src/lib/price.ts`, plus `src/lib/now.ts` (request-time clock for dynamic
+  server components).
+- `/settings` placeholder replaced; new `/account/password` route; sidebar
+  gained a **Change Password** entry for both roles.
+
+### Tests
+
+`npm test` — **78 tests across 7 files**, now including: password policy
+(length/common/current-reuse), price-pair validation (`priceLow < priceHigh`,
+integers only), and the full lockout state machine (5 attempts → 15-minute
+lock, partial-minute rounding, reset on success).
+
+Note: `npm run build` (prisma generate) is unchanged; runtime still needs a
+real `DATABASE_URL`, so verify this phase on your own machine — see the test
+steps below.
+
+### Verify Phase 7
+
+1. `npx prisma migrate deploy` (or `migrate dev` locally) — applies the Phase 7 migration.
+2. `npm run dev`, sign in as owner → **Settings**.
+3. **General**: change shop name → it shows in the sidebar, the login screen, and a new receipt.
+4. **Price Settings**: set e.g. 100 / 150 → warning shows; New Bill buttons show Rs. 100 / Rs. 150; old bills keep Rs. 80 / Rs. 120 items; Reports labels follow the new prices.
+5. **Receipt**: toggle address/phone off → preview updates instantly; save; print a receipt from a bill — address/phone gone; footer and 58 mm width honored.
+6. **Users**: create a cashier; sign out; sign in with the new account; owner resets that cashier's password → signs in with the new one; locked account (5 wrong attempts) shows the lock message and clears after reset/unlock.
+7. **Change Password**: as both owner and cashier — after a successful change you land on `/login`; old password no longer works.
+8. Seed guard: `NODE_ENV=production npm run seed` without `SEED_OWNER_PASSWORD`/`SEED_CASHIER_PASSWORD` must refuse to run.
+
 ## Useful commands
 
 ```bash
@@ -393,8 +526,9 @@ app/
     reports/          [OWNER]  Reports (Phase 6)
     daily-closing/    [OWNER]  Daily Closing (Phase 5)
     pending-payments/ [ALL]    Pending payments / udhaar (Phase 5)
-    settings/         [OWNER]  placeholder — Phase 7
+    settings/         [OWNER]  Settings: General / Prices / Receipt / Users (Phase 7)
   api/reports/export/ CSV export of the report period (OWNER), UTF-8 BOM
+  (protected)/account/password/  Change Password (OWNER + CASHIER) — both roles
 proxy.ts              Next.js 16 proxy (route protection: session + role)
 prisma/
   schema.prisma       Data model (User, Bill, BillItem, Payment, DailyClosing, Setting)
@@ -414,9 +548,15 @@ src/
   lib/report-utils.ts Pure report math: changePercent, buckets, breakdown, top days, CSV
   lib/report-period.ts URL search params → resolved report period (shared page + CSV route)
   lib/payments.ts     Pending-payment + Expected Cash math (pure, integer rupees)
+  lib/settings.ts     getShopSettings() — cached Setting loader (server)
+  lib/password.ts     Password policy validator (pure, tested)
+  lib/lockout.ts      Login lockout state machine (pure, tested)
+  lib/price.ts        Price pair validation (pure, tested)
+  lib/now.ts          Request-time clock for dynamic server components
   lib/format.ts       Karachi date/Rs formatters
   components/app-shell/  Sidebar, TopBar, nav config (single source of truth)
   components/charts/     Recharts client components (WeekCompare/Trend/Hourly + tooltips)
+  components/settings/   Settings screen: section menu, forms, users list (client)
 docs/                 Spec + screen reference images
 docs/shop-ledger-spec.md   Main product spec — read this first
 ```

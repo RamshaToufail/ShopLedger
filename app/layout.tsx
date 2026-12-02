@@ -1,10 +1,14 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { getShopSettings } from "@/lib/settings";
 
-export const metadata: Metadata = {
-  title: "Shop Ledger",
-  description: "Fast billing / POS for a busy shop — Rs. 80 and Rs. 120 price points.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const shop = await getShopSettings();
+  return {
+    title: shop.shopName,
+    description: "Fast billing / POS for a busy shop.",
+  };
+}
 
 export default function RootLayout({
   children,

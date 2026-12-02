@@ -11,6 +11,12 @@ import {
   createSessionToken,
   homePathForRole,
 } from "@/lib/jwt";
+import {
+  isAccountLocked,
+  lockedMinutesRemaining,
+  lockoutReset,
+  registerFailedAttempt,
+} from "@/lib/lockout";
 
 // Used to run a bcrypt compare even when the username does not exist,
 // so login timing does not reveal which usernames are valid.
@@ -47,13 +53,48 @@ export async function login(
     return { error: "Login service is unavailable right now. Try again." };
   }
 
+  // Locked? Reject before any password check — state lives in the DB,
+  // so this is correct on serverless too. The message is the same for
+  // good and bad passwords, revealing nothing extra.
+  if (user && isAccountLocked(user.lockedUntil)) {
+    const minutes = lockedMinutesRemaining(user.lockedUntil);
+    return {
+      error: `Too many failed attempts. This account is locked — try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+    };
+  }
+
   const passwordOk = await bcrypt.compare(
     password,
     user?.password ?? DUMMY_PASSWORD_HASH
   );
 
   if (!user || !passwordOk) {
+    if (user) {
+      // Record the failure; on the 5th consecutive failure the account locks.
+      const next = registerFailedAttempt(user.failedLoginCount);
+      try {
+        await prisma.user.update({ where: { id: user.id }, data: next });
+      } catch (error) {
+        console.error("Login: could not record failed attempt", error);
+      }
+      if (next.lockedUntil) {
+        return {
+          error:
+            "Too many failed attempts (5). This account is locked for 15 minutes.",
+        };
+      }
+    }
     return { error: "Invalid username or password." };
+  }
+
+  // Success — clear any previous failure state.
+  if (user.failedLoginCount !== 0 || user.lockedUntil) {
+    try {
+      await prisma.user.update({ where: { id: user.id }, data: lockoutReset() });
+    } catch (error) {
+      // Do not block a valid login just because the reset failed.
+      console.error("Login: could not reset lockout counter", error);
+    }
   }
 
   const token = await createSessionToken({

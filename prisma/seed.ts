@@ -3,11 +3,40 @@ import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
 
-// Development seed credentials (change before any real deployment).
-// Override with SEED_OWNER_PASSWORD / SEED_CASHIER_PASSWORD environment variables.
+// Development seed credentials. In production (NODE_ENV=production) the seed
+// REFUSES to run unless both SEED_OWNER_PASSWORD and SEED_CASHIER_PASSWORD are
+// explicitly set — default passwords must never reach a real deployment.
 const OWNER_USERNAME = process.env.SEED_OWNER_USERNAME ?? "owner";
-const OWNER_PASSWORD = process.env.SEED_OWNER_PASSWORD ?? "owner123";
 const CASHIER_USERNAME = process.env.SEED_CASHIER_USERNAME ?? "cashier";
+
+if (
+  process.env.NODE_ENV === "production" &&
+  (!process.env.SEED_OWNER_PASSWORD || !process.env.SEED_CASHIER_PASSWORD)
+) {
+  console.error(
+    [
+      "Refusing to seed in production.",
+      "",
+      "Default seed passwords (owner123 / cashier123) are public knowledge and",
+      "must never be used on a real deployment.",
+      "",
+      "Set both environment variables to strong, unique passwords, then run:",
+      "",
+      "  SEED_OWNER_PASSWORD='...' SEED_CASHIER_PASSWORD='...' npm run seed",
+    ].join("\n")
+  );
+  process.exit(1);
+}
+
+const usingDefaults =
+  !process.env.SEED_OWNER_PASSWORD && !process.env.SEED_CASHIER_PASSWORD;
+if (usingDefaults) {
+  console.warn(
+    "WARNING: seeding with the built-in development passwords (owner123 / cashier123). Change them before any real deployment."
+  );
+}
+
+const OWNER_PASSWORD = process.env.SEED_OWNER_PASSWORD ?? "owner123";
 const CASHIER_PASSWORD = process.env.SEED_CASHIER_PASSWORD ?? "cashier123";
 
 async function main() {
