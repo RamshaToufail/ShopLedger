@@ -268,6 +268,105 @@ error message (Prisma P2021/P2022) instead of a generic failure.
 exclusion, payments paid on a different day than the bill, payments on voided
 bills, and multiple partial payments.
 
+## Phase 6 — Dashboard & Reports
+
+### `/dashboard` (OWNER)
+
+- 4 cards: **Today's Sales**, **Total Bills (today)**, **Received (today)**,
+  **Remaining (current udhaar, all ACTIVE bills)**. Each card shows a vs-yesterday
+  up/down % badge; the badge is **hidden when yesterday was 0**. For Remaining a
+  rise is flagged red (more udhaar = bad), a fall green.
+- **Sales Overview** line chart — This Week vs Last Week, **Monday–Sunday,
+  Asia/Karachi** (Recharts). Future days of the current week are not drawn yet.
+- **Quick Actions** — big **New Bill** button and a **Pending Payments** link
+  showing the current udhaar total and how many bills it covers.
+- **Recent Bills** (last 5): bill #, time, total, remaining/status —
+  click through to Bill Details. VOIDED bills show a Voided badge.
+- If today's **Daily Closing already exists**, a small amber badge
+  ("Aaj ka din close ho chuka hai") links to `/daily-closing`.
+
+### `/reports` (OWNER)
+
+- Period tabs: **Daily / Weekly / Monthly / Custom (from–to)** — **Monthly is the
+  default** (month-to-date). All state lives in the URL (`?tab=monthly`,
+  `?tab=custom&from=2026-11-01&to=2026-12-02`), so reports are shareable and
+  survive refresh. Weekly = Monday..today; Custom clamps to today and tolerates
+  reversed dates.
+- Summary cards: **Total Sales**, **Received**, **Remaining (this period's
+  bills)**, **Total Bills**.
+- **Sales Trend** chart: per-day Sales vs Received (per-HOUR on the Daily tab),
+  Sales = blue, Received = green. Legend and tooltip are always shown —
+  color is never the only cue.
+- **Hourly Sales** bar chart: rupees per Karachi hour (00–23) to spot rush
+  hours.
+- **Item Breakdown**: Rs. 80 / Rs. 120 / Other, discriminated by
+  `BillItem.type` (never by price) — units sold, rupees, and % share of rupees.
+- **Top Days**: top-5 sales days in the period (only shown when the period is
+  longer than 1 day).
+- **Export CSV** button → `GET /api/reports/export` (OWNER only). Columns:
+  Bill No, Date & Time, Total, Received, Remaining, Status, Customer, Phone.
+  File starts with a UTF-8 BOM and uses CRLF line endings, so Urdu customer
+  names open correctly in Excel. VOIDED bills are included, labelled in the
+  Status column (all *numbers* in the app exclude them; an export shows what
+  actually happened). Filename: `shopledger-<tab>-<from>-to-<to>.csv`.
+- **Empty state**: when the period has no bills, a clean "koi bill nahi bana"
+  panel replaces the cards/charts.
+
+### Money semantics (Phase 6, app-wide)
+
+- **Sales** = Σ `total` of **ACTIVE** bills, bucketed by the bill's `createdAt` day.
+- **Received** (a period) = Σ `received` (initial payment) of the period's ACTIVE
+  bills **+** Σ `Payment.amount` paid **within the period** (on ACTIVE bills).
+  Note the semantics differ from Sales History's per-bill cards: Reports shows
+  money that came in *during the period*; Sales History shows money collected
+  *so far on that period's bills*. Paid-so-far per bill is still
+  `received + Σ payments`.
+- **Remaining** (dashboard) = Σ current `remaining` of **ALL** ACTIVE bills —
+  the live udhaar. **Remaining** (reports) = Σ current `remaining` of the
+  period's ACTIVE bills.
+- VOIDED bills are excluded from every number.
+- Days are **Asia/Karachi** civil days (`AT TIME ZONE 'Asia/Karachi'` in SQL;
+  Karachi midnight ↔ UTC conversions in `date-range.ts`). No floating point —
+  money is integer rupees; percentages are display-only and rounded.
+- All aggregates run **in Postgres** (`aggregate`/`groupBy`/`GROUP BY`), never by
+  loading bills into memory.
+
+### What changed vs earlier phases (read this)
+
+- `app/(protected)/sales-history/page.tsx` — the summary cards now use the same
+  aggregate helper as everything else (`getActiveSalesSummary`, SQL `SUM`/`COUNT`
+  + one payments `aggregate`). **The numbers are identical to before** — same
+  paid-so-far rule, same ACTIVE-only scope — only the computation moved into the
+  database.
+- `src/lib/sales.ts` (and its test) were **removed**; the logic lives in
+  `src/lib/stats.ts` (server-only DB aggregates) and `src/lib/report-utils.ts`
+  (pure, unit-tested math shared with the charts and the CSV builder).
+- New shared modules: `src/lib/report-period.ts` (URL param → period resolution,
+  used by both the Reports page and the CSV route), `src/lib/report-utils.ts`
+  (`changePercent`, daily/hourly bucket fills, payment merges, item breakdown,
+  top days, CSV builder with BOM), `src/lib/date-range.ts` extended with
+  `lastWeekRange` and `monthToDateRange`, `src/components/charts/report-charts.tsx`
+  (Recharts client components with legend + tooltip).
+- **Sales History was the only existing screen touched.** No schema changes,
+  no new migration in this phase.
+
+### Tests
+
+`npm test` — **59 tests across 4 files**, now including: week/month-to-date
+boundaries in Karachi time, hourly bucketing (24 slots), payment merging into
+buckets, item-breakdown math (including the 0-total share case),
+`changePercent` (including the **yesterday = 0 → badge hidden** case), top-days
+selection, CSV BOM/escaping, and the URL→period resolver (default Monthly,
+clamping, reversed/garbage custom ranges).
+
+### Dependency note (npm audit)
+
+`npm audit` reports 4 high-severity findings, all inside `prisma`'s transitive
+dependencies (`deepmerge-ts`, `effect`). The suggested fix is a **major** upgrade
+to Prisma 7, which is out of scope for this phase and was not applied. Revisit
+when upgrading Prisma. Runtime builds are unaffected (no vulnerable code path is
+used by the app directly).
+
 ## Useful commands
 
 ```bash
@@ -275,7 +374,7 @@ npm run dev      # dev server
 npm run build    # production build
 npm run start    # serve production build
 npm run lint     # ESLint
-npm test         # vitest unit tests (billing, dates, sales, payments/expected cash)
+npm test         # vitest unit tests (billing, dates, payments/expected cash, report utils/period)
 npm run seed     # same as: npx prisma db seed
 npx prisma studio  # browse the database in a GUI
 ```
@@ -288,13 +387,14 @@ app/
   page.tsx            "/" — redirects by role (or to /login)
   login/              Sign-in page (public)
   (protected)/        Route group behind auth (layout = sidebar + top bar)
-    dashboard/        [OWNER]  placeholder — Phase 6
+    dashboard/        [OWNER]  Dashboard (Phase 6)
     new-bill/         [ALL]    New Bill screen (Phase 3)
     sales-history/    [ALL]    Sales History + [billNo] Bill Details (Phase 4)
-    reports/          [OWNER]  placeholder — Phase 6
+    reports/          [OWNER]  Reports (Phase 6)
     daily-closing/    [OWNER]  Daily Closing (Phase 5)
     pending-payments/ [ALL]    Pending payments / udhaar (Phase 5)
     settings/         [OWNER]  placeholder — Phase 7
+  api/reports/export/ CSV export of the report period (OWNER), UTF-8 BOM
 proxy.ts              Next.js 16 proxy (route protection: session + role)
 prisma/
   schema.prisma       Data model (User, Bill, BillItem, Payment, DailyClosing, Setting)
@@ -309,11 +409,14 @@ src/
   lib/actions/void-bill.ts  Server Action: voidBill (OWNER only)
   lib/actions/closing.ts  Server Action: closeDay + computeDayClosing (OWNER)
   lib/billing.ts      Pure integer money math (shared client/server)
-  lib/date-range.ts   Asia/Karachi day boundaries + Daily Closing day helpers
-  lib/sales.ts        ACTIVE-bill summary aggregation (payments-aware)
+  lib/date-range.ts   Asia/Karachi day boundaries (+ lastWeekRange, monthToDateRange)
+  lib/stats.ts        Server-only DB aggregates for Dashboard/Reports/Sales History
+  lib/report-utils.ts Pure report math: changePercent, buckets, breakdown, top days, CSV
+  lib/report-period.ts URL search params → resolved report period (shared page + CSV route)
   lib/payments.ts     Pending-payment + Expected Cash math (pure, integer rupees)
   lib/format.ts       Karachi date/Rs formatters
   components/app-shell/  Sidebar, TopBar, nav config (single source of truth)
+  components/charts/     Recharts client components (WeekCompare/Trend/Hourly + tooltips)
 docs/                 Spec + screen reference images
 docs/shop-ledger-spec.md   Main product spec — read this first
 ```

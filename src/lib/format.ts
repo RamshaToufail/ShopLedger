@@ -70,3 +70,15 @@ export function formatKarachiDate(date: Date): string {
 export function formatRs(amount: number): string {
   return `Rs. ${Math.trunc(amount).toLocaleString("en-PK")}`;
 }
+
+/** "01 Dec" — short label for a Karachi civil day given as "yyyy-mm-dd". */
+export function shortKarachiDayLabel(ymd: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!match) return ymd;
+  const [, y, m, d] = match;
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "short",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(Number(y), Number(m) - 1, Number(d), 12)));
+}

@@ -15,7 +15,7 @@ import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { getSalesRange, isSalesRangeKey, type SalesRangeKey } from "@/lib/date-range";
 import { formatKarachiDateTime, formatRs } from "@/lib/format";
-import { summarizeSales } from "@/lib/sales";
+import { getActiveSalesSummary, type SalesSummary } from "@/lib/stats";
 import { SalesHistoryFilters } from "@/components/sales-history/filter-bar";
 
 export const metadata: Metadata = { title: "Sales History — Shop Ledger" };
@@ -61,10 +61,10 @@ export default async function SalesHistoryPage({
 
   const dateFilter = { createdAt: { gte: start, lt: end } };
   const tableWhere = { ...dateFilter, ...searchFilter };
-  const summaryWhere = { ...tableWhere, status: BillStatus.ACTIVE };
 
   // Summary = ACTIVE bills only; paid-so-far aware (initial received + later payments).
-  let summary = {
+  // SQL aggregates in Postgres — bills are never loaded into memory.
+  let summary: SalesSummary = {
     totalSale: 0,
     totalReceived: 0,
     totalRemaining: 0,
@@ -72,21 +72,11 @@ export default async function SalesHistoryPage({
   };
   let totalCount = 0;
   try {
-    // A shop does at most a few thousand bills per filter window — fine to sum in code
-    // (keeps the math identical to the tested summarizeSales helper).
-    const [activeBills, count] = await Promise.all([
-      prisma.bill.findMany({
-        where: summaryWhere,
-        select: {
-          total: true,
-          received: true,
-          remaining: true,
-          payments: { select: { amount: true } },
-        },
-      }),
+    const [activeSummary, count] = await Promise.all([
+      getActiveSalesSummary(tableWhere),
       prisma.bill.count({ where: tableWhere }),
     ]);
-    summary = summarizeSales(activeBills);
+    summary = activeSummary;
     totalCount = count;
   } catch (error) {
     console.error("Sales History: database query failed", error);
