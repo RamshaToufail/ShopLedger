@@ -37,8 +37,10 @@ model User {
   name         String
   username     String         @unique
   password     String
-  role         Role           @default(CASHIER)
-  bills        Bill[]
+  role            Role           @default(CASHIER)
+  failedLoginCount Int           @default(0)
+  lockedUntil     DateTime?
+  bills         Bill[]
   voidedBills  Bill[]         @relation("Voids")
   payments     Payment[]      @relation("ReceivedPayments")
   closings     DailyClosing[] @relation("Closings")
@@ -113,4 +115,5 @@ model Setting {
   priceHigh     Int     @default(120)
   receiptFooter String  @default("Thank You!")
   paperWidthMm  Int     @default(80)
+  showAddressOnReceipt Boolean @default(true)
 }

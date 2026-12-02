@@ -11,6 +11,7 @@ import {
 import { BillStatus, type Bill, type BillItem, type Payment } from "@prisma/client";
 import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { getShopSettings } from "@/lib/settings";
 import { getSalesRange } from "@/lib/date-range";
 import { formatKarachiDateTime, formatRs } from "@/lib/format";
 import { paidSoFar } from "@/lib/payments";
@@ -88,28 +89,8 @@ export default async function BillDetailsPage({
     }
   }
 
-  let settingValues = {
-    shopName: "Shop Ledger",
-    address: null as string | null,
-    phone: null as string | null,
-    receiptFooter: "Thank You!",
-    paperWidthMm: 80,
-  };
-  try {
-    const setting = await prisma.setting.findUnique({ where: { id: 1 } });
-    if (setting) {
-      settingValues = {
-        shopName: setting.shopName,
-        address: setting.address,
-        phone: setting.phone,
-        receiptFooter: setting.receiptFooter,
-        paperWidthMm: setting.paperWidthMm,
-      };
-    }
-  } catch {
-    // Fall back to defaults — receipt still renders.
-  }
-  const shopInfo = settingValues;
+  // Shared settings loader (never throws — falls back to defaults).
+  const shopInfo = await getShopSettings();
 
   const voided = bill.status === BillStatus.VOIDED;
   const paidSoFarAmount = paidSoFar(bill);
@@ -169,6 +150,7 @@ export default async function BillDetailsPage({
     phone: shopInfo.phone,
     footer: shopInfo.receiptFooter,
     paperWidthMm: shopInfo.paperWidthMm,
+    showAddressInfo: shopInfo.showAddressOnReceipt,
     billNo: bill.billNo,
     createdAt: bill.createdAt,
     items: receiptItems,

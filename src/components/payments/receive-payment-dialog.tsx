@@ -35,6 +35,7 @@ type ShopInfo = {
   phone: string | null;
   receiptFooter: string;
   paperWidthMm: number;
+  showAddressOnReceipt: boolean;
 };
 
 type ReceivePaymentButtonProps = {
@@ -128,6 +129,7 @@ export function ReceivePaymentButton({
         shopName: shop.shopName,
         address: shop.address,
         phone: shop.phone,
+        showAddressInfo: shop.showAddressOnReceipt,
         footer: shop.receiptFooter,
         paperWidthMm: shop.paperWidthMm,
         billNo: success.billNo,

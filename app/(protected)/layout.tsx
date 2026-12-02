@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell/app-shell";
 import { getSession } from "@/lib/session";
+import { getShopSettings } from "@/lib/settings";
 
 export default async function ProtectedLayout({
   children,
@@ -9,6 +10,7 @@ export default async function ProtectedLayout({
   // is also enforced by proxy.ts — this is defense in depth.
   const session = await getSession();
   if (!session) redirect("/login");
+  const shop = await getShopSettings();
 
   return (
     <AppShell
@@ -17,6 +19,7 @@ export default async function ProtectedLayout({
         username: session.username,
         role: session.role,
       }}
+      shopName={shop.shopName}
     >
       {children}
     </AppShell>

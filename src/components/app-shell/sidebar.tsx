@@ -11,9 +11,11 @@ type SidebarProps = {
   pathname: string;
   open: boolean;
   onClose: () => void;
+  /** Shop name from Settings (falls back to "Shop Ledger"). */
+  shopName?: string;
 };
 
-export function Sidebar({ user, pathname, open, onClose }: SidebarProps) {
+export function Sidebar({ user, pathname, open, onClose, shopName = "Shop Ledger" }: SidebarProps) {
   const items = navItemsForRole(user.role);
 
   return (
@@ -29,8 +31,8 @@ export function Sidebar({ user, pathname, open, onClose }: SidebarProps) {
           <Store className="h-6 w-6 text-white" strokeWidth={2.2} />
         </div>
         <div className="min-w-0">
-          <p className="text-lg font-bold leading-tight text-white">
-            Shop Ledger
+          <p className="truncate text-lg font-bold leading-tight text-white" title={shopName}>
+            {shopName}
           </p>
           <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
             Fast counter billing
