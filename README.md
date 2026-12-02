@@ -239,25 +239,28 @@ npm test
 - `src/lib/date-range.ts` — new Karachi day helpers: `karachiDateKey`,
   `closingDateFromYmd`, `closingDateForToday`.
 
-### IMPORTANT — database migration required
+### IMPORTANT — run the migrations once against your database
 
-This phase changes the Prisma schema (`Bill.voidedAt/voidedById`,
-`Payment.receivedById`, new indexes, `DailyClosing.date` comment, user
-back-relations). **Run this once against your database:**
+This phase changed the Prisma schema (`Bill.voidedAt/voidedById`,
+`Payment.receivedById`, new indexes, `DailyClosing.closedBy` relation, user
+back-relations). The repo now commits both migrations:
+`20261201173238_init` and `20261202061019_phase5_payments_void_closing`.
+
+**On every environment (dev and production), run:**
 
 ```bash
-npx prisma migrate dev --name phase5
+npx prisma migrate deploy
 ```
 
-(If you have never set up the database at all, `npx prisma migrate dev --name init`
-picks up everything, including Phase 5.) Then `npx prisma generate` is run
-automatically by `migrate dev`. The repo does not commit a partial
-`prisma/migrations/` folder — your local `migrate dev` generates it, same as Phase 1.
+`migrate deploy` applies the committed migrations and is safe to re-run.
+The Phase 5 migration is idempotent (uses `IF NOT EXISTS` / guarded
+constraint creation), so databases where Phase 5 was already applied by hand
+or by a local `migrate dev` will not break. `npm run build` (e.g. on Vercel)
+re-generates the Prisma client automatically from the schema.
 
-If you do NOT run the migration: the app builds fine (client types are generated
-from the schema) but payment/void/closing writes will fail against the un-migrated
-database — the exact columns added are listed above so you can compare with
-`npx prisma migrate status`.
+If you do NOT run it: the app builds fine but payment/void/closing writes fail
+against the un-migrated database — the app will tell you so with an explicit
+error message (Prisma P2021/P2022) instead of a generic failure.
 
 ### Tests
 

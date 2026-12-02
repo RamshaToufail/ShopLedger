@@ -16,10 +16,26 @@ const receivePaymentSchema = z.object({
 });
 
 
+/** Extract the Prisma error code from an unknown thrown value (or null). */
+function prismaCode(error: unknown): string | null {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && code.length > 0 ? code : null;
+}
+
 /** P2022 = column missing, P2021 = table missing — i.e. schema migration not applied yet. */
 function isMissingSchemaError(error: unknown): boolean {
-  const code = (error as { code?: unknown } | null)?.code;
+  const code = prismaCode(error);
   return code === "P2022" || code === "P2021";
+}
+
+/** Build the user-facing message for an unexpected Prisma failure, including the code. */
+function prismaFailureMessage(fallback: string, error: unknown): string {
+  const code = prismaCode(error);
+  if (code === "P2003") {
+    // Foreign key failed — the session's user no longer exists (DB was re-seeded/reset).
+    return "Your login session points at a user that no longer exists — log out and log in again.";
+  }
+  return code ? `${fallback} (${code})` : fallback;
 }
 
 export type ReceivePaymentResult =
@@ -115,6 +131,6 @@ export async function receivePayment(
           "Database is not migrated yet — run: npx prisma migrate dev --name phase5 (offline server: npx prisma migrate deploy).",
       };
     }
-    return { ok: false, error: "Could not save the payment. Please try again." };
+    return { ok: false, error: prismaFailureMessage("Could not save the payment. Please try again.", error) };
   }
 }
