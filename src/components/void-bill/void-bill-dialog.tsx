@@ -20,15 +20,21 @@ export function VoidBillButton({ billNo }: { billNo: number }) {
     if (!canConfirm) return;
     setPending(true);
     setError(null);
-    const result = await voidBill({ billNo, reason: trimmed });
-    setPending(false);
-    if (!result.ok) {
-      setError(result.error);
-      return;
+    try {
+      const result = await voidBill({ billNo, reason: trimmed });
+      setPending(false);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setOpen(false);
+      setReason("");
+      router.refresh();
+    } catch (actionError) {
+      console.error("voidBill action threw", actionError);
+      setPending(false);
+      setError("Could not reach the server. Check the connection and try again.");
     }
-    setOpen(false);
-    setReason("");
-    router.refresh();
   };
 
   return (
