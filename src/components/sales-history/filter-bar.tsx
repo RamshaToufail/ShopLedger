@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CalendarDays, Lock, Search, X } from "lucide-react";
+import { CalendarDays, Loader2, Lock, Search, X } from "lucide-react";
 import type { SalesRangeKey } from "@/lib/date-range";
 
 type SalesHistoryFiltersProps = {
@@ -92,7 +92,24 @@ export function SalesHistoryFilters({
   const hasActiveFilters = q !== "" || range !== "today";
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div
+      className="relative rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+      aria-busy={isPending}
+    >
+      {isPending && (
+        <>
+          {/* Floats in the corner — reserves no space, buttons never move. */}
+          <span
+            aria-hidden
+            className="pointer-events-none absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-white/90"
+          >
+            <Loader2 className="h-4 w-4 animate-spin text-brand-600" />
+          </span>
+          <span role="status" className="sr-only">
+            Updating results…
+          </span>
+        </>
+      )}
       <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
         {/* Bill number search */}
         <div className="relative flex-1">
@@ -143,11 +160,6 @@ export function SalesHistoryFilters({
               </button>
             );
           })}
-          {isPending && (
-            <span className="text-xs font-semibold text-slate-400">
-              Updating…
-            </span>
-          )}
         </div>
       </div>
 
