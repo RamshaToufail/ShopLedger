@@ -60,46 +60,57 @@ export async function voidBill(input: unknown): Promise<VoidBillResult> {
   const { billNo, reason } = parsed.data;
 
   try {
-    const bill = await prisma.bill.findUnique({
-      where: { billNo },
-      select: { id: true, status: true, createdAt: true },
+    // One transaction: the day-closed check and the void itself are serialized
+    // with closeDay through a per-day advisory lock (both flows take the same
+    // lock) and a `FOR UPDATE` read of the bill row. No interleaving possible.
+    return await prisma.$transaction(async (tx) => {
+      const bill = await tx.bill.findUnique({
+        where: { billNo },
+        select: { id: true, status: true, createdAt: true },
+      });
+      if (!bill) return { ok: false as const, error: "Bill not found." };
+      if (bill.status === BillStatus.VOIDED) {
+        return { ok: false as const, error: "This bill is already VOIDED." };
+      }
+
+      const dayKey = karachiDateKey(bill.createdAt);
+      // Serialize with closeDay for this Karachi day (both flows take this lock).
+      await tx.$queryRaw`SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock(hashtext(${`day:${dayKey}`}))) AS _day_lock`;
+
+      // Lock the bill row — pairs with closeDay's day-scoped FOR UPDATE snapshot.
+      await tx.$queryRaw`SELECT "id" FROM "Bill" WHERE "id" = ${bill.id} FOR UPDATE`;
+
+      // If the bill's day is already closed, it cannot be voided.
+      const closingDate = closingDateFromYmd(dayKey);
+      const closing = closingDate
+        ? await tx.dailyClosing.findUnique({
+            where: { date: closingDate },
+            select: { id: true, createdAt: true },
+          })
+        : null;
+      if (closing) {
+        return {
+          ok: false as const,
+          error: `The day ${dayKey} is already closed — this bill can no longer be voided.`,
+        };
+      }
+
+      // Atomic guard: never flip a VOIDED bill (and never hard-delete).
+      const updated = await tx.bill.updateMany({
+        where: { id: bill.id, status: BillStatus.ACTIVE },
+        data: {
+          status: BillStatus.VOIDED,
+          voidReason: reason,
+          voidedAt: new Date(),
+          voidedById: session.userId,
+        },
+      });
+      if (updated.count === 0) {
+        return { ok: false as const, error: "Could not void — the bill was already voided." };
+      }
+
+      return { ok: true } as const;
     });
-    if (!bill) return { ok: false, error: "Bill not found." };
-    if (bill.status === BillStatus.VOIDED) {
-      return { ok: false, error: "This bill is already VOIDED." };
-    }
-
-    // If the bill's day is already closed, it cannot be voided.
-    const dayKey = karachiDateKey(bill.createdAt);
-    const closingDate = closingDateFromYmd(dayKey);
-    const closing = closingDate
-      ? await prisma.dailyClosing.findUnique({
-          where: { date: closingDate },
-          select: { id: true, createdAt: true },
-        })
-      : null;
-    if (closing) {
-      return {
-        ok: false,
-        error: `The day ${dayKey} is already closed — this bill can no longer be voided.`,
-      };
-    }
-
-    // Atomic guard: never flip a VOIDED bill (and never hard-delete).
-    const updated = await prisma.bill.updateMany({
-      where: { id: bill.id, status: BillStatus.ACTIVE },
-      data: {
-        status: BillStatus.VOIDED,
-        voidReason: reason,
-        voidedAt: new Date(),
-        voidedById: session.userId,
-      },
-    });
-    if (updated.count === 0) {
-      return { ok: false, error: "Could not void — the bill was already voided." };
-    }
-
-    return { ok: true };
   } catch (error) {
     console.error("[voidBill] failed:", error);
     if (isMissingSchemaError(error)) {

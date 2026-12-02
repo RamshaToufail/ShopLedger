@@ -67,3 +67,19 @@ export async function createTestBill(
     select: { id: true, billNo: true, createdAt: true },
   });
 }
+
+export async function createTestPayment(
+  billId: string,
+  amount: number,
+  paidAt?: Date,
+): Promise<{ id: string }> {
+  return prisma.payment.create({
+    data: {
+      billId,
+      amount,
+      receivedById: TEST_USER_ID,
+      ...(paidAt ? { paidAt } : {}),
+    },
+    select: { id: true },
+  });
+}
