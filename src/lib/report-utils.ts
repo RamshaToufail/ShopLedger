@@ -201,11 +201,17 @@ export type CsvBillRow = {
 
 export const CSV_BOM = "\uFEFF";
 
+// Text cells that start with = + - @ (or tab/CR) are formula-injection vectors
+// when the CSV is opened in Excel/Sheets: the cell is evaluated as a formula.
+// Prefix such values with a single quote (the standard spreadsheet escape).
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
 function csvEscape(value: string): string {
-  if (/[",\r\n]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
+  const safe = FORMULA_PREFIX.test(value) ? `'${value}` : value;
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
   }
-  return value;
+  return safe;
 }
 
 export function buildBillsCsv(rows: readonly CsvBillRow[]): string {
