@@ -80,6 +80,16 @@ export async function voidBill(input: unknown): Promise<VoidBillResult> {
       // Lock the bill row — pairs with closeDay's day-scoped FOR UPDATE snapshot.
       await tx.$queryRaw`SELECT "id" FROM "Bill" WHERE "id" = ${bill.id} FOR UPDATE`;
 
+      // An ACTIVE bill with any payment cannot be voided — the money that was
+      // taken has to be reconciled first (business rule, enforced server-side).
+      const paymentsCount = await tx.payment.count({ where: { billId: bill.id } });
+      if (paymentsCount > 0) {
+        return {
+          ok: false as const,
+          error: "Is bill par payments hui hain, pehle unka hisaab alag karein.",
+        };
+      }
+
       // If the bill's day is already closed, it cannot be voided.
       const closingDate = closingDateFromYmd(dayKey);
       const closing = closingDate

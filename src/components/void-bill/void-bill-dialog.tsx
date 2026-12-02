@@ -6,7 +6,18 @@ import { Ban, CircleAlert, Loader2, ShieldAlert, X } from "lucide-react";
 import { voidBill } from "@/lib/actions/void-bill";
 
 /** Owner-only action: void a bill with a required reason. */
-export function VoidBillButton({ billNo }: { billNo: number }) {
+export function VoidBillButton({
+  billNo,
+  paymentsCount = 0,
+}: {
+  billNo: number;
+  /** ACTIVE bills with payments cannot be voided — button renders disabled with the reason. */
+  paymentsCount?: number;
+}) {
+  const voidBlockedReason =
+    paymentsCount > 0
+      ? "Is bill par payments hui hain, pehle unka hisaab alag karein."
+      : null;
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -39,17 +50,38 @@ export function VoidBillButton({ billNo }: { billNo: number }) {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => {
-          setError(null);
-          setOpen(true);
-        }}
-        className="flex h-12 touch-manipulation items-center justify-center gap-2 rounded-2xl border-2 border-red-200 bg-red-50 px-5 text-base font-extrabold text-red-700 transition hover:border-red-400 hover:bg-red-100 active:scale-[0.98]"
-      >
-        <Ban className="h-5 w-5" />
-        Void Bill
-      </button>
+      {voidBlockedReason ? (
+        <div className="flex flex-col items-stretch gap-1">
+          <button
+            type="button"
+            disabled
+            aria-disabled="true"
+            title={voidBlockedReason}
+            className="flex h-12 cursor-not-allowed touch-manipulation items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-slate-100 px-5 text-base font-extrabold text-slate-400"
+          >
+            <Ban className="h-5 w-5" />
+            Void Bill
+          </button>
+          <p
+            id="void-blocked-reason"
+            className="max-w-56 text-[11px] font-semibold leading-tight text-red-700"
+          >
+            {voidBlockedReason}
+          </p>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            setError(null);
+            setOpen(true);
+          }}
+          className="flex h-12 touch-manipulation items-center justify-center gap-2 rounded-2xl border-2 border-red-200 bg-red-50 px-5 text-base font-extrabold text-red-700 transition hover:border-red-400 hover:bg-red-100 active:scale-[0.98]"
+        >
+          <Ban className="h-5 w-5" />
+          Void Bill
+        </button>
+      )}
 
       {open && (
         <div
