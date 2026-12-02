@@ -12,8 +12,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum Role {
@@ -78,6 +79,8 @@ model BillItem {
   price    Int
   quantity Int
   subtotal Int
+
+  @@index([billId])
 }
 
 model Payment {

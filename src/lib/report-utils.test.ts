@@ -151,6 +151,48 @@ describe("buildBillsCsv", () => {
     expect(csv).toContain('7,"02 Dec 2026, 10:52 AM",1200,1100,100,ACTIVE,akhtar,03001234567');
   });
 
+  it("prefixes formula-injection values in text cells with a single quote", () => {
+    const evil = ["=1+1", "+cmd", "-2+3", "@SUM(A1)", "\t=1", "\r=1"];
+    for (const value of evil) {
+      const csv = buildBillsCsv([
+        {
+          billNo: 1,
+          dateTime: "02 Dec 2026, 10:52 AM",
+          total: 100,
+          received: 100,
+          remaining: 0,
+          status: "ACTIVE",
+          customerName: value,
+          customerPhone: "03001234567",
+        },
+      ]);
+      // The dangerous cell must carry a single-quote prefix before the payload
+      // (it may also be RFC-quoted when the payload contains CR).
+      expect(csv).toContain(`'${value}`);
+      // ... and the raw formula must not appear as a bare cell.
+      expect(csv).not.toContain(`,${value},`);
+    }
+  });
+
+  it("leaves ordinary text and all numeric fields untouched", () => {
+    const csv = buildBillsCsv([
+      {
+        billNo: 9,
+        dateTime: "02 Dec 2026, 10:52 AM",
+        total: -500, // numbers pass through verbatim, never quoted/prefixed
+        received: 0,
+        remaining: -500,
+        status: "ACTIVE",
+        customerName: "akhtar",
+        customerPhone: null,
+      },
+    ]);
+    expect(csv).toContain("9,");
+    expect(csv).toContain(",-500,");
+    expect(csv).toContain(",akhtar,");
+    expect(csv).not.toContain("'akhtar");
+  });
+
   it("escapes commas, quotes and newlines in text fields", () => {
     const csv = buildBillsCsv([
       {

@@ -1,5 +1,6 @@
 "use server";
 
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/session";
@@ -63,27 +64,40 @@ export type CloseDayResult =
     }
   | { ok: false; error: string };
 
-/** Recompute the day's numbers from the database (server-side, never trust client). */
-export async function computeDayClosing(dayKey: string) {
+/** Per-day advisory lock key — shared with voidBill so both flows serialize per Karachi day. */
+function dayLockKey(dayKey: string): string {
+  return `day:${dayKey}`;
+}
+
+/**
+ * Recompute the day's numbers from the database (server-side, never trust client).
+ * When `options.tx` is provided the reads run inside that transaction (used by
+ * closeDay, which locks the day's bill rows first); otherwise a fresh read is used.
+ */
+export async function computeDayClosing(
+  dayKey: string,
+  options?: { tx?: Prisma.TransactionClient }
+) {
+  const client = options?.tx ?? prisma;
   const closingDate = closingDateFromYmd(dayKey);
   if (!closingDate) return null;
   const { start, end } = getSalesRange("custom", { from: dayKey, to: dayKey });
 
-  const [dayBills, paymentsThatDay] = await Promise.all([
-    prisma.bill.findMany({
-      where: { createdAt: { gte: start, lt: end } },
-      select: {
-        total: true,
-        received: true,
-        remaining: true,
-        status: true,
-      },
-    }),
-    prisma.payment.findMany({
-      where: { paidAt: { gte: start, lt: end } },
-      select: { amount: true, bill: { select: { status: true } } },
-    }),
-  ]);
+  // Sequential (not Promise.all): an interactive-transaction client must not
+  // receive concurrent queries.
+  const dayBills = await client.bill.findMany({
+    where: { createdAt: { gte: start, lt: end } },
+    select: {
+      total: true,
+      received: true,
+      remaining: true,
+      status: true,
+    },
+  });
+  const paymentsThatDay = await client.payment.findMany({
+    where: { paidAt: { gte: start, lt: end } },
+    select: { amount: true, bill: { select: { status: true } } },
+  });
 
   const computed = expectedCashForDay(
     dayBills.map((bill) => ({
@@ -121,30 +135,59 @@ export async function closeDay(input: unknown): Promise<CloseDayResult> {
     return { ok: false, error: "Cannot close a future date — pick today or a past date." };
   }
 
-  const day = await computeDayClosing(date);
+  const day = closingDateFromYmd(date);
   if (!day) return { ok: false, error: "Pick a valid date." };
 
-  // Already closed? (unique date — one closing per day)
-  const existing = await prisma.dailyClosing.findUnique({
-    where: { date: day.closingDate },
-    select: { id: true },
-  });
-  if (existing) {
-    return { ok: false, error: `The day ${date} is already closed.` };
-  }
-
-  const difference = actualCash - day.expectedCash;
-
   try {
-    await prisma.dailyClosing.create({
-      data: {
-        date: day.closingDate,
-        expectedCash: day.expectedCash,
+    return await prisma.$transaction(async (tx) => {
+      // Serialize with voidBill for this Karachi day (both flows take this lock).
+      await tx.$queryRaw`SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock(hashtext(${dayLockKey(date)}))) AS _day_lock`;
+
+      // Already closed? (unique date — one closing per day)
+      const existing = await tx.dailyClosing.findUnique({
+        where: { date: day },
+        select: { id: true },
+      });
+      if (existing) {
+        return { ok: false as const, error: `The day ${date} is already closed.` };
+      }
+
+      // Lock the day's bill rows so a concurrent payment is either fully
+      // committed (counted) or blocked until this close commits — never seen
+      // half-applied. receivePayment locks the same rows via its guarded UPDATE.
+      const { start, end } = getSalesRange("custom", { from: date, to: date });
+      await tx.$queryRaw`SELECT "id" FROM "Bill" WHERE "createdAt" >= ${start} AND "createdAt" < ${end} FOR UPDATE`;
+
+      // Recompute the day's numbers inside the same transaction (locked read).
+      const computed = await computeDayClosing(date, { tx });
+      if (!computed) {
+        return { ok: false as const, error: "Pick a valid date." };
+      }
+
+      const difference = actualCash - computed.expectedCash;
+
+      await tx.dailyClosing.create({
+        data: {
+          date: day,
+          expectedCash: computed.expectedCash,
+          actualCash,
+          difference,
+          notes: notes?.trim() ? notes.trim() : null,
+          closedById: session.userId,
+        },
+      });
+
+      return {
+        ok: true as const,
+        date,
+        billsCount: computed.billsCount,
+        totalSales: computed.totalSales,
+        cashFromBills: computed.cashFromBills,
+        cashFromPayments: computed.cashFromPayments,
+        expectedCash: computed.expectedCash,
         actualCash,
         difference,
-        notes: notes?.trim() ? notes.trim() : null,
-        closedById: session.userId,
-      },
+      };
     });
   } catch (error) {
     console.error("[closeDay] create failed:", error);
@@ -163,16 +206,4 @@ export async function closeDay(input: unknown): Promise<CloseDayResult> {
       ),
     };
   }
-
-  return {
-    ok: true,
-    date,
-    billsCount: day.billsCount,
-    totalSales: day.totalSales,
-    cashFromBills: day.cashFromBills,
-    cashFromPayments: day.cashFromPayments,
-    expectedCash: day.expectedCash,
-    actualCash,
-    difference,
-  };
 }

@@ -194,7 +194,7 @@ export default async function BillDetailsPage({
                 label="Receive Payment"
               />
             )}
-            {canVoid && <VoidBillButton billNo={bill.billNo} />}
+            {canVoid && <VoidBillButton billNo={bill.billNo} paymentsCount={paymentsCount} />}
             <PrintButton className="h-12 px-5 text-base" />
           </div>
         </div>

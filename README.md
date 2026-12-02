@@ -8,6 +8,45 @@ Fast billing / POS web app for a busy shop. ~90% of products cost **Rs. 80** or 
 
 Next.js (App Router) · TypeScript · Tailwind CSS · Prisma · PostgreSQL · bcryptjs · jose (JWT) · Zod
 
+## Security headers
+
+`next.config.mjs` sends baseline security headers on every route:
+
+- `X-Frame-Options: DENY` — the app cannot be embedded in a frame (clickjacking).
+- `X-Content-Type-Options: nosniff` — browsers must not MIME-sniff responses.
+- `Referrer-Policy: strict-origin-when-cross-origin` — full URL only same-origin; origin only cross-origin; nothing on downgrade to HTTP.
+- `Permissions-Policy: camera=(), microphone=(), geolocation=()` — sensors disabled.
+- `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload` — HTTPS enforced for 2 years (browsers ignore this on plain HTTP, so local dev still works; only production behind TLS is affected).
+- `Content-Security-Policy-Report-Only` — **report-only, not enforced.** Next.js emits inline scripts for hydration; a strict `script-src` would need a per-request nonce wired through middleware. The report-only policy (`default-src 'self'`) surfaces what would break via browser-console violations without breaking the app. Do not promote it to enforced mode until a nonce-based `script-src` replaces `'unsafe-inline'`/`'unsafe-eval'`.
+
+## Database migrations
+
+The repo ships the migration SQL in `prisma/migrations/`. Apply it with:
+
+- **Local (development):**
+  ```bash
+  npx prisma migrate dev
+  ```
+  This applies pending migrations to your dev database and regenerates the client.
+- **Production / CI (deploy):**
+  ```bash
+  npx prisma migrate deploy
+  ```
+  This applies pending migrations without prompting. Run it as part of the deploy
+  step (e.g. Vercel build: `prisma migrate deploy && next build`, or manually
+  before starting the app).
+
+Both use `DIRECT_URL` from `.env`, **not** the runtime `DATABASE_URL` — migrations
+must not go through PgBouncer/Neon pooler. See the "Pooled vs direct connection"
+note in *Run it → Create your `.env` file*. Never edit an already-applied
+migration; add a new one instead (`npx prisma migrate dev --name <change>`).
+
+`prisma generate` and all migrate commands now expect **both** variables to be
+present, so update your existing `.env` with `DIRECT_URL` before the next build
+(set it to the same value as `DATABASE_URL` on a long-lived server). The app at
+runtime uses only `DATABASE_URL`; `DIRECT_URL` is used exclusively by
+`prisma migrate` / `prisma generate`.
+
 ## Prerequisites
 
 - Node.js 20.9+ (Node 22 recommended) and npm
@@ -31,8 +70,23 @@ Next.js (App Router) · TypeScript · Tailwind CSS · Prisma · PostgreSQL · bc
 
    ```
    DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/shop_ledger?sslmode=require"
+   DIRECT_URL="postgresql://USER:PASSWORD@HOST:5432/shop_ledger?sslmode=require"
    AUTH_SECRET="a-long-random-string"
    ```
+
+   **Pooled vs direct connection (important for Neon + Vercel):**
+
+   - `DATABASE_URL` — used by the app at runtime. On Neon **use the pooled
+     endpoint**: the host must contain `-pooler` (e.g.
+     `ep-xxxx-pooler.ap-southeast-1.aws.neon.tech`). From serverless
+     (Vercel), append `?pgbouncer=true&connection_limit=1` so each function
+     instance does not exhaust the connection limit.
+   - `DIRECT_URL` — used by Prisma **migrations**
+     (`npx prisma migrate dev` locally, `npx prisma migrate deploy` in
+     production/CI). It must be the **direct, non-pooled** endpoint (host
+     WITHOUT `-pooler`); migrations cannot run through PgBouncer/Neon
+     pooler. On a long-lived server (offline/VPS) you can set `DIRECT_URL`
+     to the same value as `DATABASE_URL`.
 
    Generate `AUTH_SECRET` with:
 
