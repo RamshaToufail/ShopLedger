@@ -179,18 +179,18 @@ export default async function SalesHistoryPage({
           return (
             <div
               key={card.label}
-              className={`flex items-center gap-3 rounded-2xl border border-slate-200 p-4 shadow-sm sm:gap-4 sm:p-5 ${card.card}`}
+              className={`flex flex-col gap-1.5 rounded-2xl border border-slate-200 p-3 shadow-sm sm:flex-row sm:items-center sm:gap-4 sm:p-5 ${card.card}`}
             >
               <div
-                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl sm:h-14 sm:w-14 ${card.chip}`}
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg sm:h-14 sm:w-14 sm:rounded-xl ${card.chip}`}
               >
-                <Icon className="h-6 w-6 sm:h-7 sm:w-7" strokeWidth={2} />
+                <Icon className="h-5 w-5 sm:h-7 sm:w-7" strokeWidth={2} />
               </div>
               <div className="min-w-0">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500 sm:text-xs">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500 sm:text-xs">
                   {card.label}
                 </p>
-                <p className="truncate text-lg font-black tabular-nums text-navy-900 sm:text-2xl">
+                <p className="break-words text-lg font-black leading-tight tabular-nums text-navy-900 sm:text-2xl">
                   {card.value}
                 </p>
               </div>
