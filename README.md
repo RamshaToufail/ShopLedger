@@ -175,6 +175,96 @@ server (totals, tendered/received/remaining/change). Run its unit tests:
 npm test
 ```
 
+## Phase 5 — Pending Payments (udhaar), Void Bill, Daily Closing
+
+### `/pending-payments` (OWNER + CASHIER)
+
+- Lists **ACTIVE** bills with `remaining > 0`, **oldest first**, with Bill #, date,
+  customer name/phone, total, **paid so far** and **remaining**. Search by customer
+  name / phone (partial, case-insensitive) or bill number (digits). A **Total
+  Pending** card on top sums the remaining of the (filtered) list.
+- **Receive Payment** (also available on the Bill Details page): enter an amount
+  (full or partial, ≤ remaining) or tap **Full (Rs. X)**. The payment is saved in
+  a `Payment` row and the bill's `remaining` is decremented in **ONE transaction**;
+  a double-click cannot double-count because the stored `remaining` is only
+  decremented by the exact amount paid and the action re-checks `ACTIVE`.
+  When remaining hits 0 the bill disappears from the list.
+- After saving, a small **payment receipt** can be printed (58/80mm, portaled to
+  `<body>` so only the receipt prints): amount received, paid-so-far and the new
+  remaining balance.
+
+### Bill Details (`/sales-history/[billNo]`) additions
+
+- **Payment history** table (date & time, amount, received by).
+- **Receive Payment** button (hidden for voided bills / fully-paid bills).
+- **Void Bill** button — **OWNER only**, server-side enforced. Requires a reason
+  (min 3 characters) and a confirmation dialog. Sets `status = VOIDED`,
+  `voidReason`, `voidedAt`, `voidedBy`. Bills are **never hard-deleted** and never
+  re-activated; voided bills cannot receive payments; voided bills are excluded
+  from all totals (including Sales History summary cards and Expected Cash) —
+  they stay visible in the list with a red badge. A bill whose **Karachi day is
+  already closed** cannot be voided (clear error message).
+
+### `/daily-closing` (OWNER only)
+
+- Date picker (default **today**, Asia/Karachi; future dates are rejected) — the
+  date is stored as a **Karachi calendar day** (midnight Karachi = stored UTC
+  instant), never a UTC day.
+- Numbers for the day: **Bills count** (active bills created that day),
+  **Total Sales**, **Cash from bills** (initial `received` of that day's active
+  bills), **Cash from later payments** (payments *paid on* that day, active bills
+  only) and **Expected Cash** = `Cash from bills + Cash from payments`.
+- **Actual Cash in Drawer** input (whole rupees) → **Difference** = actual − expected,
+  colored: **0 green**, **< 0 red**, **> 0 blue**. Optional notes. **Close Day**
+  writes one `DailyClosing` row per day (`date` is unique — a day cannot be closed
+  twice; the closed day shows as **locked**).
+- Below the form, a list of **previous closings** (date, expected, actual,
+  difference, who closed, notes).
+- If today is already closed, the **New Bill** screen shows a small **yellow
+  warning** ("Aaj ka din close ho chuka hai") — billing is **not** blocked.
+
+### What changed vs earlier phases (read this)
+
+- **Money rule corrected app-wide:** `Bill.received` is the *initial* payment at
+  bill creation and never changes; later money arrives as `Payment` rows, so
+  **`paid so far = received + Σ payments`** and **`remaining = total − paid so far`**.
+  The **Sales History** summary cards were updated to this rule (previously they
+  used only `received`). The summary is computed from ACTIVE bills including
+  their payments.
+- `src/lib/sales.ts` — `summarizeSales` now returns `{ totalSale, totalReceived,
+  totalRemaining, totalBills }` with `totalReceived` = paid-so-far and
+  `totalRemaining` = `remainingFor(...)`; input bills must include `payments[]`.
+- `src/lib/payments.ts` — new pure module (shared client/server + unit tests):
+  `sumPayments`, `paidSoFar`, `remainingFor`, `expectedCashForDay`.
+- `src/lib/date-range.ts` — new Karachi day helpers: `karachiDateKey`,
+  `closingDateFromYmd`, `closingDateForToday`.
+
+### IMPORTANT — database migration required
+
+This phase changes the Prisma schema (`Bill.voidedAt/voidedById`,
+`Payment.receivedById`, new indexes, `DailyClosing.date` comment, user
+back-relations). **Run this once against your database:**
+
+```bash
+npx prisma migrate dev --name phase5
+```
+
+(If you have never set up the database at all, `npx prisma migrate dev --name init`
+picks up everything, including Phase 5.) Then `npx prisma generate` is run
+automatically by `migrate dev`. The repo does not commit a partial
+`prisma/migrations/` folder — your local `migrate dev` generates it, same as Phase 1.
+
+If you do NOT run the migration: the app builds fine (client types are generated
+from the schema) but payment/void/closing writes will fail against the un-migrated
+database — the exact columns added are listed above so you can compare with
+`npx prisma migrate status`.
+
+### Tests
+
+`npm test` — 40 tests across 4 files, including Expected Cash for: voided-bill
+exclusion, payments paid on a different day than the bill, payments on voided
+bills, and multiple partial payments.
+
 ## Useful commands
 
 ```bash
@@ -182,7 +272,7 @@ npm run dev      # dev server
 npm run build    # production build
 npm run start    # serve production build
 npm run lint     # ESLint
-npm test         # vitest unit tests (billing math, date ranges, sales summary)
+npm test         # vitest unit tests (billing, dates, sales, payments/expected cash)
 npm run seed     # same as: npx prisma db seed
 npx prisma studio  # browse the database in a GUI
 ```
@@ -199,7 +289,8 @@ app/
     new-bill/         [ALL]    New Bill screen (Phase 3)
     sales-history/    [ALL]    Sales History + [billNo] Bill Details (Phase 4)
     reports/          [OWNER]  placeholder — Phase 6
-    daily-closing/    [OWNER]  placeholder — Phase 5
+    daily-closing/    [OWNER]  Daily Closing (Phase 5)
+    pending-payments/ [ALL]    Pending payments / udhaar (Phase 5)
     settings/         [OWNER]  placeholder — Phase 7
 proxy.ts              Next.js 16 proxy (route protection: session + role)
 prisma/
@@ -211,9 +302,13 @@ src/
   lib/session.ts      getSession / requireUser / requireRole helpers
   lib/actions/auth.ts Server Actions: login, logout (Zod-validated)
   lib/actions/bill.ts Server Action: saveBill (Zod + Prisma transaction)
+  lib/actions/payment.ts  Server Action: receivePayment (one transaction)
+  lib/actions/void-bill.ts  Server Action: voidBill (OWNER only)
+  lib/actions/closing.ts  Server Action: closeDay + computeDayClosing (OWNER)
   lib/billing.ts      Pure integer money math (shared client/server)
-  lib/date-range.ts   Asia/Karachi day boundaries for the date filter
-  lib/sales.ts        ACTIVE-bill summary aggregation
+  lib/date-range.ts   Asia/Karachi day boundaries + Daily Closing day helpers
+  lib/sales.ts        ACTIVE-bill summary aggregation (payments-aware)
+  lib/payments.ts     Pending-payment + Expected Cash math (pure, integer rupees)
   lib/format.ts       Karachi date/Rs formatters
   components/app-shell/  Sidebar, TopBar, nav config (single source of truth)
 docs/                 Spec + screen reference images
@@ -225,4 +320,5 @@ docs/shop-ledger-spec.md   Main product spec — read this first
 - All money columns are `Int` rupees. Never use floats for money.
 - Voided bills are kept (status `VOIDED`), never hard-deleted, and excluded from reports.
 - Business rules (see spec section 6): `total` = sum of item subtotals;
-  `remaining` = max(total − received, 0); bills + items are saved in one transaction.
+  `paid so far = received + Σ payments`; `remaining = max(total − paid so far, 0)`;
+  bills + items are saved in one transaction, payments decrement `remaining` in one transaction.

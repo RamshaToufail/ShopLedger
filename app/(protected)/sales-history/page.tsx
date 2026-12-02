@@ -15,6 +15,7 @@ import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { getSalesRange, isSalesRangeKey, type SalesRangeKey } from "@/lib/date-range";
 import { formatKarachiDateTime, formatRs } from "@/lib/format";
+import { summarizeSales } from "@/lib/sales";
 import { SalesHistoryFilters } from "@/components/sales-history/filter-bar";
 
 export const metadata: Metadata = { title: "Sales History — Shop Ledger" };
@@ -62,33 +63,35 @@ export default async function SalesHistoryPage({
   const tableWhere = { ...dateFilter, ...searchFilter };
   const summaryWhere = { ...tableWhere, status: BillStatus.ACTIVE };
 
-  type SummaryShape = {
-    _sum: { total: number | null; received: number | null; remaining: number | null };
-    _count: { _all: number };
+  // Summary = ACTIVE bills only; paid-so-far aware (initial received + later payments).
+  let summary = {
+    totalSale: 0,
+    totalReceived: 0,
+    totalRemaining: 0,
+    totalBills: 0,
   };
-  let summary: SummaryShape | null = null;
   let totalCount = 0;
   try {
-    const [aggregate, count] = await Promise.all([
-      prisma.bill.aggregate({
-        _sum: { total: true, received: true, remaining: true },
-        _count: { _all: true },
+    // A shop does at most a few thousand bills per filter window — fine to sum in code
+    // (keeps the math identical to the tested summarizeSales helper).
+    const [activeBills, count] = await Promise.all([
+      prisma.bill.findMany({
         where: summaryWhere,
+        select: {
+          total: true,
+          received: true,
+          remaining: true,
+          payments: { select: { amount: true } },
+        },
       }),
       prisma.bill.count({ where: tableWhere }),
     ]);
-    summary = {
-      _sum: {
-        total: aggregate._sum.total,
-        received: aggregate._sum.received,
-        remaining: aggregate._sum.remaining,
-      },
-      _count: { _all: aggregate._count._all },
-    };
+    summary = summarizeSales(activeBills);
     totalCount = count;
   } catch (error) {
     console.error("Sales History: database query failed", error);
-    dbError = "Could not load bills from the database. Check your DATABASE_URL and that the database is reachable.";
+    dbError =
+      "Could not load bills from the database. Check your DATABASE_URL and that the database is reachable.";
   }
 
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
@@ -128,10 +131,10 @@ export default async function SalesHistoryPage({
     }
   }
 
-  const totalSale = summary?._sum.total ?? 0;
-  const totalReceived = summary?._sum.received ?? 0;
-  const totalRemaining = summary?._sum.remaining ?? 0;
-  const totalBills = summary?._count._all ?? 0;
+  const totalSale = summary.totalSale;
+  const totalReceived = summary.totalReceived;
+  const totalRemaining = summary.totalRemaining;
+  const totalBills = summary.totalBills;
 
   // Preserve filters in pagination links.
   const buildPageHref = (targetPage: number) => {

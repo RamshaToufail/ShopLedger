@@ -3,7 +3,7 @@
 // Business rules:
 //   - All money is stored as INTEGER rupees (no floats/decimals).
 //   - total     = sum of item subtotals
-//   - remaining = max(total - received, 0)
+//   - remaining = max(total - received - sum(payments), 0)  (updated with every Payment)
 //   - Voided bills are excluded from all reports.
 //   - Use a DB transaction when saving a bill with its items.
 
@@ -33,13 +33,16 @@ enum ItemType {
 }
 
 model User {
-  id        String   @id @default(cuid())
-  name      String
-  username  String   @unique
-  password  String
-  role      Role     @default(CASHIER)
-  bills     Bill[]
-  createdAt DateTime @default(now())
+  id           String         @id @default(cuid())
+  name         String
+  username     String         @unique
+  password     String
+  role         Role           @default(CASHIER)
+  bills        Bill[]
+  voidedBills  Bill[]         @relation("Voids")
+  payments     Payment[]      @relation("ReceivedPayments")
+  closings     DailyClosing[] @relation("Closings")
+  createdAt    DateTime       @default(now())
 }
 
 model Bill {
@@ -55,10 +58,14 @@ model Bill {
   customerPhone String?
   createdById   String
   createdBy     User       @relation(fields: [createdById], references: [id])
+  voidedAt      DateTime?
+  voidedById    String?
+  voidedBy      User?      @relation("Voids", fields: [voidedById], references: [id], onDelete: SetNull)
   items         BillItem[]
   payments      Payment[]
 
   @@index([createdAt])
+  @@index([status, remaining])
 }
 
 model BillItem {
@@ -72,22 +79,28 @@ model BillItem {
 }
 
 model Payment {
-  // later payments against remaining balance
-  id     String   @id @default(cuid())
-  billId String
-  bill   Bill     @relation(fields: [billId], references: [id])
-  amount Int
-  paidAt DateTime @default(now())
+  // Later payments against the remaining (udhaar) balance.
+  id           String   @id @default(cuid())
+  billId       String
+  bill         Bill     @relation(fields: [billId], references: [id])
+  amount       Int
+  paidAt       DateTime @default(now())
+  receivedById String?
+  receivedBy   User?    @relation("ReceivedPayments", fields: [receivedById], references: [id], onDelete: SetNull)
+
+  @@index([billId])
+  @@index([paidAt])
 }
 
 model DailyClosing {
   id           String   @id @default(cuid())
-  date         DateTime @unique
+  date         DateTime @unique // stored as Karachi-calendar midnight (UTC instant)
   expectedCash Int
   actualCash   Int
   difference   Int
   notes        String?
   closedById   String
+  closedBy     User     @relation("Closings", fields: [closedById], references: [id])
   createdAt    DateTime @default(now())
 }
 

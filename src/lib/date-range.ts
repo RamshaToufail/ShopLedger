@@ -95,3 +95,25 @@ export function getSalesRange(
     }
   }
 }
+
+/** "2026-12-01" in Asia/Karachi — used as the canonical Daily Closing day key. */
+export function karachiDateKey(date: Date): string {
+  const { y, m, d } = karachiDayParts(date);
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+/**
+ * Normalize a "yyyy-mm-dd" Karachi day key to the UTC instant that must be
+ * stored in DailyClosing.date (Karachi calendar midnight). Returns null on bad input.
+ */
+export function closingDateFromYmd(value: string | undefined | null): Date | null {
+  const parsed = parseYmd(value);
+  if (!parsed) return null;
+  return karachiMidnightUTC(parsed.y, parsed.m, parsed.d);
+}
+
+/** The normalized DailyClosing.date for the day containing `now` (Karachi). */
+export function closingDateForToday(now: Date = new Date()): Date {
+  const { y, m, d } = karachiDayParts(now);
+  return karachiMidnightUTC(y, m, d);
+}

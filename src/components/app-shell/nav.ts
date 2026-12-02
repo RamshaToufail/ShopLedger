@@ -1,6 +1,7 @@
 import {
   BarChart3,
   CalendarCheck2,
+  HandCoins,
   History,
   LayoutDashboard,
   ReceiptText,
@@ -38,15 +39,21 @@ export const NAV_ITEMS: NavItem[] = [
     roles: ["OWNER", "CASHIER"],
   },
   {
-    href: "/reports",
-    label: "Reports",
-    icon: BarChart3,
-    roles: ["OWNER"],
+    href: "/pending-payments",
+    label: "Pending Payments",
+    icon: HandCoins,
+    roles: ["OWNER", "CASHIER"],
   },
   {
     href: "/daily-closing",
     label: "Daily Closing",
     icon: CalendarCheck2,
+    roles: ["OWNER"],
+  },
+  {
+    href: "/reports",
+    label: "Reports",
+    icon: BarChart3,
     roles: ["OWNER"],
   },
   {
