@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { NewBillClient } from "./new-bill-client";
+import { closingDateForToday } from "@/lib/date-range";
 
 export const metadata: Metadata = { title: "New Bill — Shop Ledger" };
 
@@ -34,9 +35,25 @@ async function getPageSettings() {
   }
 }
 
+// Small non-blocking warning: today already has a DailyClosing.
+async function isTodayClosed(): Promise<boolean> {
+  try {
+    const closing = await prisma.dailyClosing.findUnique({
+      where: { date: closingDateForToday() },
+      select: { id: true },
+    });
+    return !!closing;
+  } catch {
+    return false; // DB down — don't scare anyone with a false warning
+  }
+}
+
 export default async function NewBillPage() {
   const session = await requireUser();
-  const { priceLow, priceHigh, ...shop } = await getPageSettings();
+  const [{ priceLow, priceHigh, ...shop }, todayClosed] = await Promise.all([
+    getPageSettings(),
+    isTodayClosed(),
+  ]);
 
   return (
     <NewBillClient
@@ -44,6 +61,7 @@ export default async function NewBillPage() {
       priceHigh={priceHigh}
       cashierName={session.name}
       shop={shop}
+      todayClosed={todayClosed}
     />
   );
 }

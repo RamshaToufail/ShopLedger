@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { getSalesRange, isSalesRangeKey } from "./date-range";
+import {
+  closingDateFromYmd,
+  closingDateForToday,
+  getSalesRange,
+  isSalesRangeKey,
+  karachiDateKey,
+} from "./date-range";
 import { formatKarachiDateTime, karachiDayParts } from "./format";
 
 // 2026-12-01 13:00 Karachi == 08:00 UTC (a Tuesday)
@@ -88,5 +94,23 @@ describe("formatKarachiDateTime", () => {
     const out = formatKarachiDateTime(new Date("2026-11-30T11:05:00.000Z"));
     expect(out).toContain("04:05 pm");
     expect(out).toContain("30 Nov 2026");
+  });
+});
+
+describe("closing helpers", () => {
+  it("karachiDateKey renders the Karachi calendar day", () => {
+    // 2026-11-30T19:30Z == 2026-12-01 00:30 Karachi
+    expect(karachiDateKey(new Date("2026-11-30T19:30:00.000Z"))).toBe("2026-12-01");
+  });
+
+  it("closingDateFromYmd stores Karachi midnight as a UTC instant", () => {
+    const d = closingDateFromYmd("2026-12-01");
+    expect(d?.toISOString()).toBe("2026-11-30T19:00:00.000Z");
+    expect(closingDateFromYmd("junk")).toBeNull();
+    expect(closingDateFromYmd("2026-13-40")).toBeNull();
+  });
+
+  it("closingDateForToday normalizes to Karachi midnight", () => {
+    expect(closingDateForToday(NOW).toISOString()).toBe("2026-11-30T19:00:00.000Z");
   });
 });

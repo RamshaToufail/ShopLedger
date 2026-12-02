@@ -1,10 +1,10 @@
 // Sales summary math — integer rupees only.
+// "Total Received" = paid so far (initial received + later payments).
+// "Remaining"       = outstanding udhaar (total - paid so far).
 
-export type SaleLike = {
-  total: number;
-  received: number;
-  remaining: number;
-};
+import { paidSoFar, remainingFor, type BillMoneyParts } from "./payments";
+
+export type SaleWithPayments = BillMoneyParts;
 
 export type SalesSummary = {
   totalSale: number;
@@ -14,19 +14,19 @@ export type SalesSummary = {
 };
 
 /** Sum the ACTIVE bills of the current filter into summary cards. */
-export function summarizeSales(bills: readonly SaleLike[]): SalesSummary {
+export function summarizeSales(bills: readonly SaleWithPayments[]): SalesSummary {
   let totalSale = 0;
   let totalReceived = 0;
   let totalRemaining = 0;
-  for (const bill of bills) {
+  for (const bill of bills ?? []) {
     totalSale += Math.trunc(bill.total) || 0;
-    totalReceived += Math.trunc(bill.received) || 0;
-    totalRemaining += Math.trunc(bill.remaining) || 0;
+    totalReceived += paidSoFar(bill);
+    totalRemaining += remainingFor(bill);
   }
   return {
     totalSale,
     totalReceived,
     totalRemaining,
-    totalBills: bills.length,
+    totalBills: bills?.length ?? 0,
   };
 }

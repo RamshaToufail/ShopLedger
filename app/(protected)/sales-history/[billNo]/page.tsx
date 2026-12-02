@@ -5,15 +5,19 @@ import {
   ArrowLeft,
   Ban,
   FileQuestion,
+  History,
   Info,
 } from "lucide-react";
-import { BillStatus, type Bill, type BillItem } from "@prisma/client";
+import { BillStatus, type Bill, type BillItem, type Payment } from "@prisma/client";
 import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { getSalesRange } from "@/lib/date-range";
 import { formatKarachiDateTime, formatRs } from "@/lib/format";
+import { paidSoFar } from "@/lib/payments";
 import { Receipt, type ReceiptItem } from "@/components/receipt/receipt";
 import { PrintButton } from "@/components/receipt/print-button";
+import { ReceivePaymentButton } from "@/components/payments/receive-payment-dialog";
+import { VoidBillButton } from "@/components/void-bill/void-bill-dialog";
 
 export const metadata: Metadata = { title: "Bill Details — Shop Ledger" };
 
@@ -33,7 +37,9 @@ export default async function BillDetailsPage({
 
   type BillWithRelations = Bill & {
     items: BillItem[];
+    payments: (Payment & { receivedBy: { name: string } | null })[];
     createdBy: { name: string };
+    voidedBy: { name: string } | null;
   };
   let bill: BillWithRelations | null = null;
   try {
@@ -41,7 +47,12 @@ export default async function BillDetailsPage({
       where: { billNo },
       include: {
         items: { orderBy: { id: "asc" } },
+        payments: {
+          orderBy: { paidAt: "asc" },
+          include: { receivedBy: { select: { name: true } } },
+        },
         createdBy: { select: { name: true } },
+        voidedBy: { select: { name: true } },
       },
     });
   } catch (error) {
@@ -77,14 +88,32 @@ export default async function BillDetailsPage({
     }
   }
 
-  const setting = await prisma.setting.findUnique({ where: { id: 1 } });
-  const shopName = setting?.shopName ?? "Shop Ledger";
-  const address = setting?.address ?? null;
-  const phone = setting?.phone ?? null;
-  const footer = setting?.receiptFooter ?? "Thank You!";
-  const paperWidthMm = setting?.paperWidthMm ?? 80;
+  let settingValues = {
+    shopName: "Shop Ledger",
+    address: null as string | null,
+    phone: null as string | null,
+    receiptFooter: "Thank You!",
+    paperWidthMm: 80,
+  };
+  try {
+    const setting = await prisma.setting.findUnique({ where: { id: 1 } });
+    if (setting) {
+      settingValues = {
+        shopName: setting.shopName,
+        address: setting.address,
+        phone: setting.phone,
+        receiptFooter: setting.receiptFooter,
+        paperWidthMm: setting.paperWidthMm,
+      };
+    }
+  } catch {
+    // Fall back to defaults — receipt still renders.
+  }
+  const shopInfo = settingValues;
 
   const voided = bill.status === BillStatus.VOIDED;
+  const paidSoFarAmount = paidSoFar(bill);
+  const paymentsCount = bill.payments.length;
 
   const receiptItems: ReceiptItem[] = bill.items.map((item) => ({
     description:
@@ -98,6 +127,19 @@ export default async function BillDetailsPage({
     { label: "Date & Time", value: formatKarachiDateTime(bill.createdAt) },
     { label: "Total", value: formatRs(bill.total) },
     { label: "Received", value: formatRs(bill.received) },
+    {
+      label: "Paid So Far",
+      value: (
+        <span className="text-emerald-700">
+          {formatRs(paidSoFarAmount)}
+          {paymentsCount > 0 && (
+            <span className="ml-1 text-[11px] font-semibold text-slate-400">
+              (incl. {paymentsCount} payment{paymentsCount === 1 ? "" : "s"})
+            </span>
+          )}
+        </span>
+      ),
+    },
     {
       label: "Remaining",
       value: (
@@ -122,11 +164,11 @@ export default async function BillDetailsPage({
   }
 
   const receiptProps = {
-    shopName,
-    address,
-    phone,
-    footer,
-    paperWidthMm,
+    shopName: shopInfo.shopName,
+    address: shopInfo.address,
+    phone: shopInfo.phone,
+    footer: shopInfo.receiptFooter,
+    paperWidthMm: shopInfo.paperWidthMm,
     billNo: bill.billNo,
     createdAt: bill.createdAt,
     items: receiptItems,
@@ -136,6 +178,9 @@ export default async function BillDetailsPage({
     customerName: bill.customerName,
     customerPhone: bill.customerPhone,
   };
+
+  const canReceivePayment = !voided && bill.remaining > 0;
+  const canVoid = !voided && session.role === "OWNER";
 
   return (
     <div className="mx-auto w-full max-w-6xl">
@@ -150,7 +195,26 @@ export default async function BillDetailsPage({
             <ArrowLeft className="h-5 w-5" />
             Sales History
           </Link>
-          <PrintButton className="h-12 px-5 text-base" />
+          <div className="flex flex-wrap items-center gap-2">
+            {canReceivePayment && (
+              <ReceivePaymentButton
+                bill={{
+                  billNo: bill.billNo,
+                  customerName: bill.customerName,
+                  customerPhone: bill.customerPhone,
+                  total: bill.total,
+                  paidSoFar: paidSoFarAmount,
+                  remaining: bill.remaining,
+                }}
+                shop={shopInfo}
+                receivedByName={session.name}
+                className="h-12 px-5 text-base"
+                label="Receive Payment"
+              />
+            )}
+            {canVoid && <VoidBillButton billNo={bill.billNo} />}
+            <PrintButton className="h-12 px-5 text-base" />
+          </div>
         </div>
 
         {voided && (
@@ -161,6 +225,12 @@ export default async function BillDetailsPage({
               {bill.voidReason && (
                 <p className="text-sm font-medium text-red-700">
                   Reason: {bill.voidReason}
+                </p>
+              )}
+              {bill.voidedAt && (
+                <p className="text-xs font-medium text-red-700/80">
+                  Voided at {formatKarachiDateTime(bill.voidedAt)}
+                  {bill.voidedBy?.name ? ` by ${bill.voidedBy.name}` : ""}
                 </p>
               )}
               <p className="text-xs font-medium text-red-700/80">
@@ -218,6 +288,56 @@ export default async function BillDetailsPage({
             </dl>
           </section>
         </div>
+
+        {/* Payment history */}
+        <section className="mt-4 rounded-3xl border border-slate-200 bg-white shadow-sm lg:mt-6">
+          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
+            <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wide text-slate-500">
+              <History className="h-5 w-5" />
+              Payments{" "}
+              <span className="font-semibold normal-case text-slate-400">
+                ({paymentsCount})
+              </span>
+            </h2>
+                      </div>
+          {paymentsCount === 0 ? (
+            <p className="px-5 py-6 text-center text-sm font-medium text-slate-400">
+              Abhi koi payment nahi hui.
+              {!voided && bill.remaining > 0 && (
+                <span className="mt-1 block">
+                  Use the “Receive Payment” button to collect udhaar.
+                </span>
+              )}
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-[520px] w-full text-sm sm:text-base">
+                <thead>
+                  <tr className="bg-slate-50 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="px-5 py-2.5">Date &amp; Time</th>
+                    <th className="px-5 py-2.5 text-right">Amount</th>
+                    <th className="px-5 py-2.5 text-right">Received By</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {bill.payments.map((payment) => (
+                    <tr key={payment.id}>
+                      <td className="px-5 py-2.5 font-medium text-slate-600">
+                        {formatKarachiDateTime(payment.paidAt)}
+                      </td>
+                      <td className="px-5 py-2.5 text-right font-bold tabular-nums text-emerald-700">
+                        {formatRs(payment.amount)}
+                      </td>
+                      <td className="px-5 py-2.5 text-right font-medium text-slate-600">
+                        {payment.receivedBy?.name ?? "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       </div>
 
       {/* Print-only: the receipt and nothing else */}

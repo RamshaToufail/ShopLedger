@@ -5,7 +5,7 @@
   "description": "Fast billing / POS web app for a busy shop (Rs. 80 / Rs. 120 price points).",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint .",
     "seed": "prisma db seed",

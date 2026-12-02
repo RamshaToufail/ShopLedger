@@ -9,8 +9,8 @@ import {
 } from "react";
 import {
   Banknote,
-  CheckCircle2,
   Check,
+  CheckCircle2,
   CircleAlert,
   Loader2,
   Minus,
@@ -18,6 +18,7 @@ import {
   Printer,
   ReceiptText,
   Trash2,
+  TriangleAlert,
   UserRound,
   X,
 } from "lucide-react";
@@ -42,6 +43,8 @@ type NewBillClientProps = {
   priceHigh: number;
   cashierName: string;
   shop: ShopInfo;
+  /** true = today's DailyClosing already exists (non-blocking yellow warning) */
+  todayClosed?: boolean;
 };
 
 type OtherRow = {
@@ -74,6 +77,7 @@ export function NewBillClient({
   priceHigh,
   cashierName,
   shop,
+  todayClosed = false,
 }: NewBillClientProps) {
   const rowIdRef = useRef(1);
 
@@ -322,6 +326,23 @@ export function NewBillClient({
   return (
     <>
     <div className="mx-auto w-full max-w-7xl print:hidden">
+      {todayClosed && (
+        <div
+          role="status"
+          className="mb-4 flex items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 shadow-sm"
+        >
+          <TriangleAlert className="h-6 w-6 shrink-0 text-amber-600" />
+          <div className="min-w-0">
+            <p className="font-extrabold text-amber-900">
+              Aaj ka din close ho chuka hai
+            </p>
+            <p className="text-sm font-medium text-amber-800">
+              Yeh sirf yaad-dihani hai — nayi bill banana band nahi hoga.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Success toast */}
       {successBill && (
         <div
