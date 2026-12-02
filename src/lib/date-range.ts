@@ -117,3 +117,38 @@ export function closingDateForToday(now: Date = new Date()): Date {
   const { y, m, d } = karachiDayParts(now);
   return karachiMidnightUTC(y, m, d);
 }
+
+/** Previous week (Mon–Sun) in Asia/Karachi, for the "This Week vs Last Week" chart. */
+export function lastWeekRange(now: Date = new Date()): DateRange {
+  const { y, m, d } = karachiDayParts(now);
+  const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0=Sun..6=Sat
+  const sinceMonday = (weekday + 6) % 7;
+  const thisMonday = d - sinceMonday;
+  return {
+    start: karachiMidnightUTC(y, m, thisMonday - 7),
+    end: karachiMidnightUTC(y, m, thisMonday),
+  };
+}
+
+/**
+ * 1st of the Karachi month through today (inclusive).
+ * Used for the Reports "Monthly" tab — month-to-date, never into the future.
+ */
+export function monthToDateRange(now: Date = new Date()): DateRange {
+  const { y, m, d } = karachiDayParts(now);
+  return {
+    start: karachiMidnightUTC(y, m, 1),
+    end: karachiMidnightUTC(y, m, d + 1),
+  };
+}
+
+/** "2026-12-01" for every Karachi calendar day in [start, end). Used to fill chart buckets. */
+export function karachiDayKeysBetween(start: Date, end: Date): string[] {
+  const keys: string[] = [];
+  const cursor = new Date(start.getTime());
+  while (cursor.getTime() < end.getTime()) {
+    keys.push(karachiDateKey(cursor));
+    cursor.setTime(cursor.getTime() + 24 * 60 * 60 * 1000);
+  }
+  return keys;
+}

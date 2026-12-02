@@ -5,6 +5,9 @@ import {
   getSalesRange,
   isSalesRangeKey,
   karachiDateKey,
+  lastWeekRange,
+  monthToDateRange,
+  karachiDayKeysBetween,
 } from "./date-range";
 import { formatKarachiDateTime, karachiDayParts } from "./format";
 
@@ -112,5 +115,43 @@ describe("closing helpers", () => {
 
   it("closingDateForToday normalizes to Karachi midnight", () => {
     expect(closingDateForToday(NOW).toISOString()).toBe("2026-11-30T19:00:00.000Z");
+  });
+});
+
+describe("lastWeekRange", () => {
+  it("returns last Mon–Sun relative to this week (Karachi)", () => {
+    // 2026-12-01 is a Tuesday (UTC). Karachi same day.
+    const now = new Date(Date.UTC(2026, 11, 1, 10, 0, 0));
+    const { start, end } = lastWeekRange(now);
+    // This week's Monday (Karachi) = 2026-11-30; last week = Nov 23..Nov 30
+    expect(start.toISOString()).toBe("2026-11-22T19:00:00.000Z"); // Nov 23 00:00 PKT = Nov 22 19:00 UTC
+    expect(end.toISOString()).toBe("2026-11-29T19:00:00.000Z");   // Nov 30 00:00 PKT
+  });
+});
+
+describe("monthToDateRange", () => {
+  it("spans the 1st of the Karachi month through today", () => {
+    const now = new Date(Date.UTC(2026, 11, 31, 20, 0, 0)); // Jan 1 2027 01:00 PKT
+    const { start, end } = monthToDateRange(now);
+    expect(start.toISOString()).toBe("2026-12-31T19:00:00.000Z"); // Jan 1 00:00 PKT
+    expect(end.toISOString()).toBe("2027-01-01T19:00:00.000Z");   // Jan 2 00:00 PKT
+  });
+  it("for a mid-month 'now' it starts on the 1st (Karachi)", () => {
+    const now = new Date(Date.UTC(2026, 11, 15, 10, 0, 0)); // Dec 15 2026 15:00 PKT
+    const { start, end } = monthToDateRange(now);
+    expect(start.toISOString()).toBe("2026-11-30T19:00:00.000Z"); // Dec 1 00:00 PKT
+    expect(end.toISOString()).toBe("2026-12-15T19:00:00.000Z");   // Dec 16 00:00 PKT
+  });
+});
+
+describe("karachiDayKeysBetween", () => {
+  it("lists Karachi calendar days in the window", () => {
+    const start = new Date(Date.UTC(2026, 11, 1, 3, 0, 0));  // Dec 1 08:00 PKT
+    const end = new Date(Date.UTC(2026, 11, 3, 4, 0, 0));    // Dec 3 09:00 PKT
+    expect(karachiDayKeysBetween(start, end)).toEqual([
+      "2026-12-01",
+      "2026-12-02",
+      "2026-12-03",
+    ]);
   });
 });
